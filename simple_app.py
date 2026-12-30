@@ -310,7 +310,7 @@ def fetch_and_extract_hri(
             desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
             pub_struct = entry.get("published_parsed")
             pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.min
-
+            
             raw_articles.append({
                 "lang": lang,
                 "pub_dt": pub_dt,
@@ -320,7 +320,6 @@ def fetch_and_extract_hri(
                 "title": title,
                 "original_text": f"{title}. {desc}".strip(),
             })
-
 
     records = []
     for art in raw_articles:
@@ -401,7 +400,8 @@ def fetch_and_extract_hri(
             tier, _ = compute_npcchh_alert_tier(max_t or thresh, prev_t or thresh, thresh, has_hri_event=True)
 
             records.append({
-                "Published_Date": art["published"][:16],
+                "Sort_DT": art.get("pub_dt", datetime.min),
+                "Published_Date": art.get("published", ""),
                 "District": dist,
                 "Reported_Location": loc_hit,
                 "Priority_District": dist in PRIORITY_HEAT_DISTRICTS,
@@ -412,14 +412,15 @@ def fetch_and_extract_hri(
                 "Outcome": outcome,
                 "Count": count,
                 "Vulnerable_Group": vuln,
-                "Language": "Tamil" if art["lang"] == "ta" else "English",
-                "Source": art["source"],
-                "URL": art["url"],
+                "Language": "Tamil" if art.get("lang") == "ta" else "English",
+                "Source": art.get("source", "News Portal"),
+                "Article_Title": art.get("title", eng_text[:100]),
+                "URL": art.get("url", ""),
                 "Headline_Summary_EN": eng_text,
             })
 
     # Sort chronologically (Oldest -> Newest)
-    records.sort(key=lambda r: r["Sort_DT"])
+    records.sort(key=lambda r: r.get("Sort_DT", datetime.min))
     
     n = len(records)
     if n <= 1:
