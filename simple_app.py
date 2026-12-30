@@ -244,7 +244,7 @@ def build_rss_queries(
     start_date: date,
     end_date: date
 ) -> List[Tuple[str, str]]:
-    """9-Query Bilingual Expansion (Bypasses Google's 100-item single-query cap)."""
+    """Clean, un-nested Tamil & English RSS queries that Google News indexes reliably."""
     days_ago = (date.today() - start_date).days
     if days_ago <= 30:
         time_mod = f"when:{max(days_ago, 1)}d"
@@ -254,24 +254,25 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'(sunstroke OR heatstroke) ("Tamil Nadu" OR Chennai OR Vellore OR Thiruvannamalai OR Krishnagiri) {time_mod}'),
-            ("en", f'(sunstroke OR heatstroke) (Coimbatore OR Salem OR Erode OR Tiruppur OR Namakkal) {time_mod}'),
-            ("en", f'(sunstroke OR heatstroke) (Madurai OR Trichy OR Thanjavur OR Tirunelveli OR Dindigul) {time_mod}'),
-            ("en", f'("heatwave" OR "dehydration") (death OR died OR hospital) "Tamil Nadu" {time_mod}'),
-            ("ta", f'("சூரிய தாக்கம்" OR "வெயில் தாக்கம்") தமிழ்நாடு {time_mod}'),
-            ("ta", f'("வெயில் பலி" OR "வெயிலுக்கு பலி") தமிழ்நாடு {time_mod}'),
-            ("ta", f'("வெப்ப அலை" OR "அனல் காற்று") (பலி OR உயிரிழப்பு OR மருத்துவமனை) {time_mod}'),
-            ("ta", f'("மயங்கி விழுந்து பலி" OR "மயங்கி விழுந்த") வெயில் {time_mod}'),
-            ("ta", f'("நீர்ச்சத்து குறைபாடு" OR "வெயில் கொடுமை") தமிழ்நாடு {time_mod}'),
+            ("en", f'sunstroke Tamil Nadu {time_mod}'),
+            ("en", f'heatstroke Tamil Nadu {time_mod}'),
+            ("en", f'heatwave death Tamil Nadu {time_mod}'),
+            ("en", f'heat exhaustion Tamil Nadu {time_mod}'),
+            ("en", f'dehydration hospital Tamil Nadu {time_mod}'),
+            ("ta", f'வெயில் பலி தமிழ்நாடு {time_mod}'),
+            ("ta", f'சூரிய தாக்கம் தமிழ்நாடு {time_mod}'),
+            ("ta", f'வெயில் தாக்கம் உயிரிழப்பு {time_mod}'),
+            ("ta", f'வெப்ப அலை பலி தமிழ்நாடு {time_mod}'),
+            ("ta", f'மயங்கி விழுந்து பலி வெயில் {time_mod}'),
         ]
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
-        ("en", f'heatstroke "{selected_district}" {time_mod}'),
-        ("en", f'sunstroke "{selected_district}" {time_mod}'),
-        ("en", f'heatwave "{selected_district}" {time_mod}'),
-        ("ta", f'வெயில் தாக்கம் "{ta_dist}" {time_mod}'),
-        ("ta", f'சூரிய தாக்கம் "{ta_dist}" {time_mod}'),
-        ("ta", f'வெயில் பலி "{ta_dist}" {time_mod}'),
+        ("en", f'heatstroke {selected_district} {time_mod}'),
+        ("en", f'sunstroke {selected_district} {time_mod}'),
+        ("en", f'heatwave {selected_district} {time_mod}'),
+        ("ta", f'வெயில் தாக்கம் {ta_dist} {time_mod}'),
+        ("ta", f'சூரிய தாக்கம் {ta_dist} {time_mod}'),
+        ("ta", f'வெயில் பலி {ta_dist} {time_mod}'),
     ]
 
 def fetch_and_extract_hri(
@@ -315,6 +316,7 @@ def fetch_and_extract_hri(
             })
 
     st.session_state["raw_scanned_count"] = len(raw_articles)
+    st.session_state["raw_articles_preview"] = [{"Lang": a["lang"], "Date": a["published"], "Source": a["source"], "Title": a["title"]} for a in raw_articles].)
 
 # Part 4 of 6 (Lines 321–435: Bilingual Location Matcher, NPCCHH Clinical Classifier, Chronological Sort & DFS Deduplicator)
     records = []
@@ -345,8 +347,13 @@ def fetch_and_extract_hri(
                 if parent_dist not in [m[0] for m in matched_districts]:
                     matched_districts.append((parent_dist, place_ta))
 
+        # Right after checking TN_PLACE_TO_DISTRICT and TAMIL_PLACE_TO_DISTRICT:
         if not matched_districts:
-            continue
+            if scope == "Statewide (All 38 TN Districts)" and ("tamil nadu" in text_lower or "தமிழ்நாடு" in text_raw):
+                matched_districts.append(("Statewide (TN)", "Tamil Nadu"))
+            else:
+                continue
+
 
         if any(w in text_lower for w in [
             "stroke", "sunstroke", "sun stroke", "unconscious", "collapse", "died", "death", "dead",
@@ -575,7 +582,9 @@ with tab1:
             mime="text/csv"
         )
     else:
-        st.info("Select your **Statewide** or **District-Wise** scope and **3-Year Date Range** in the sidebar, then click **Fetch HRI RSS & Weather Data**.")
+        if "raw_articles_preview" in st.session_state and st.session_state["raw_articles_preview"]:
+            with st.expander("🔎 Inspect Raw Scanned RSS Headlines (Debug View)"):
+                st.dataframe(pd.DataFrame(st.session_state["raw_articles_preview"]), use_container_width=True)
 
 
 # Part 6 of 6 (Lines 546–625: Interactive OpenStreetMap District Risk Map & NPCCHH Standard Criteria Tab)
