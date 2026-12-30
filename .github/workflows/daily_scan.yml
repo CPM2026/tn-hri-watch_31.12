@@ -1,0 +1,42 @@
+name: TN HRI Sentinel Daily Surveillance
+
+on:
+  schedule:
+    # Runs daily at 02:30 UTC = 08:00 AM IST
+    - cron: "30 2 * * *"
+  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  run-hri-sentinel:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run TN HRI Surveillance Pipeline
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }} # Optional (leave empty for OpenAI, or set Groq URL)
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}       # Optional (defaults to gpt-4o-mini)
+        run: python pipeline.py
+
+      - name: Commit & Push New HRI Alerts
+        run: |
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "TN-HRI-Sentinel-Bot"
+          git add data/alerts_log.csv || true
+          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: update TN HRI daily surveillance log" && git push)
