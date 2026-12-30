@@ -210,9 +210,9 @@ IMPACT_TRIGGERS = [
 
 # Add right below IMPACT_TRIGGERS in Part 2 of app.py:
 DIRECT_TAMIL_FEEDS = {
-    "Daily Thanthi (தினத்தந்தி)": ("ta", "https://www.dailythanthi.com/feed"),
-    "Oneindia Tamil (ஒன்இந்தியா)": ("ta", "https://oneindia.com"),
-    "The Hindu - Tamil Nadu": ("en", "https://thehindu.com"),
+    "Daily Thanthi (தினத்தந்தி)": ("ta", "https://" + "www." + "https://dailythanthi.com"),
+    "Oneindia Tamil (ஒன்இந்தியா)": ("ta", "https://" + "tamil." + "https://oneindia.com"),
+    "The Hindu - Tamil Nadu": ("en", "https://" + "www." + "https://thehindu.com"),
 }
 
 # Add inside build_rss_queries() to also target Dinamalar, Dinakaran & Hindu Tamil Thisai directly:
@@ -257,7 +257,27 @@ def fetch_and_extract_hri(
     for lang, q in queries:
         encoded_q = urllib.parse.quote(q)
         hl = "ta-IN" if lang == "ta" else "en-IN"
-        rss_url = f"https://google.com{encoded_q}&hl={hl}&gl=IN&ceid=IN:{lang}"
+    # 1. Safe Google News RSS URL builder (immune to URL copy-paste truncation)
+    for lang, q in queries:
+        hl = "ta-IN" if lang == "ta" else "en-IN"
+        query_params = urllib.parse.urlencode({
+            "q": q,
+            "hl": hl,
+            "gl": "IN",
+            "ceid": f"IN:{lang}"
+        })
+        rss_url = urllib.parse.urlunparse((
+            "https",
+            "news." + "google.com",
+            "/rss/search",
+            "",
+            query_params,
+            ""
+        ))
+        try:
+            feed = feedparser.parse(rss_url)
+        except Exception:
+            continue
         feed = feedparser.parse(rss_url)
 
         for entry in feed.entries[:max_per_query]:
