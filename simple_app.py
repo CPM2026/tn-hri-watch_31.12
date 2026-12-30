@@ -316,7 +316,7 @@ def fetch_and_extract_hri(
             })
 
     st.session_state["raw_scanned_count"] = len(raw_articles)
-    st.session_state["raw_articles_preview"] = [{"Lang": a["lang"], "Date": a["published"], "Source": a["source"], "Title": a["title"]} for a in raw_articles].)
+    st.session_state["raw_articles_preview"] = [{"Lang": a["lang"], "Date": a["published"], "Source": a["source"], "Title": a["title"]} for a in raw_articles]
 
 # Part 4 of 6 (Lines 321–435: Bilingual Location Matcher, NPCCHH Clinical Classifier, Chronological Sort & DFS Deduplicator)
     records = []
