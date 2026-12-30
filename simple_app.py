@@ -220,8 +220,18 @@ def fetch_tn_weather_for_window(target_end_date: date) -> dict:
 # ==============================================================================
 
 HEAT_TRIGGERS = [
-    "heat", "sunstroke", "sun stroke", "heatstroke", "heatwave", "heat wave", "dehydration", "scorching",
-    "வெயில்", "வெப்ப", "சூரிய தாக்கம்", "சூரிய வெப்பம்", "நீர்ச்சத்து", "அனல் காற்று"
+    "heat", "sunstroke", "sun stroke", "heatstroke", "heatwave", "heat wave",
+    "dehydration", "scorching", "sweltering", "mercury", "sun",
+    "வெயில்", "வெப்ப", "சூரிய தாக்கம்", "சூரிய வெப்பம்", "நீர்ச்சத்து", "அனல்"
+]
+
+NON_TN_AND_ACCIDENT_BLOCKLIST = [
+    "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
+    "eye protection", "eyes need protection", "why your eyes",
+    "maharashtra", "mumbai", "pune", "nagpur", "delhi", "ncr", "noida", "gurugram",
+    "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
+    "odisha", "bhubaneswar", "bihar", "patna", "madhya pradesh", "bhopal",
+    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
 ]
 
 IMPACT_TRIGGERS = [
@@ -253,7 +263,7 @@ def build_rss_queries(
     start_date: date,
     end_date: date
 ) -> List[Tuple[str, str]]:
-    """Clean, un-nested Tamil & English RSS queries that Google News indexes reliably."""
+    """Queries the exact colloquial English & Tamil phrases used by TN newspapers."""
     days_ago = (date.today() - start_date).days
     if days_ago <= 30:
         time_mod = f"when:{max(days_ago, 1)}d"
@@ -263,27 +273,19 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'sunstroke "Tamil Nadu" {time_mod}'),
-            ("en", f'heatstroke "Tamil Nadu" {time_mod}'),
-            ("en", f'heatstroke "Chennai" {time_mod}'),
-            ("en", f'sunstroke "Chennai" {time_mod}'),
-            ("en", f'heatstroke ("Madurai" OR "Coimbatore" OR "Vellore" OR "Salem" OR "Trichy") {time_mod}'),
-            ("en", f'heatwave death "Tamil Nadu" {time_mod}'),
-            ("en", f'dehydration hospital "Tamil Nadu" {time_mod}'),
-            ("ta", f'"வெயில் பலி" தமிழ்நாடு {time_mod}'),
-            ("ta", f'"சூரிய தாக்கம்" தமிழ்நாடு {time_mod}'),
-            ("ta", f'"வெயில் தாக்கம்" சென்னை {time_mod}'),
-            ("ta", f'"வெப்ப அலை" தமிழ்நாடு {time_mod}'),
+            ("en", f'("sunstroke" OR "heatstroke" OR "heat stroke") "Tamil Nadu" {time_mod}'),
+            ("en", f'("scorching heat" OR "heatwave") ("died" OR "dies" OR "faints" OR "collapse" OR "hospital") "Tamil Nadu" {time_mod}'),
+            ("en", f'("sunstroke" OR "heatstroke" OR "scorching heat") ("Chennai" OR "Madurai" OR "Vellore" OR "Coimbatore") {time_mod}'),
+            ("en", f'("dehydration" OR "heat exhaustion") ("hospital" OR "admitted" OR "cases") "Tamil Nadu" {time_mod}'),
+            ("ta", f'"வெயில்" ("பலி" OR "உயிரிழப்பு" OR "மரணம்") {time_mod}'),
+            ("ta", f'"வெயில்" ("மயங்கி" OR "மருத்துவமனை" OR "சிகிச்சை") {time_mod}'),
+            ("ta", f'"சூரிய தாக்கம்" OR "வெப்ப அலை" தமிழ்நாடு {time_mod}'),
         ]
-
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
-        ("en", f'heatstroke {selected_district} {time_mod}'),
-        ("en", f'sunstroke {selected_district} {time_mod}'),
-        ("en", f'heatwave {selected_district} {time_mod}'),
-        ("ta", f'வெயில் தாக்கம் {ta_dist} {time_mod}'),
-        ("ta", f'சூரிய தாக்கம் {ta_dist} {time_mod}'),
-        ("ta", f'வெயில் பலி {ta_dist} {time_mod}'),
+        ("en", f'("sunstroke" OR "heatstroke" OR "heatwave" OR "scorching heat") "{selected_district}" {time_mod}'),
+        ("ta", f'"வெயில்" "{ta_dist}" {time_mod}'),
+        ("ta", f'"வெப்ப" "{ta_dist}" {time_mod}'),
     ]
 
 def fetch_and_extract_hri(
@@ -337,9 +339,12 @@ def fetch_and_extract_hri(
 
         if not (any(h in text_lower for h in HEAT_TRIGGERS) and any(i in text_lower for i in IMPACT_TRIGGERS)):
             continue
-        if any(n in text_lower for n in NOISE_KEYWORDS) and not any(
-            w in text_lower for w in ["died", "death", "dead", "admitted", "hospitalized", "collapsed", "பலி", "உயிரிழ", "மரணம்"]
-        ):
+        # 1. Unconditionally block non-TN states and road/other accidents
+        if any(bad in text_lower for bad in NON_TN_AND_ACCIDENT_BLOCKLIST):
+            continue
+
+        # 2. Require both a heat/sun trigger AND a human health/death trigger
+        if not (any(h in text_lower for h in HEAT_TRIGGERS) and any(i in text_lower for i in IMPACT_TRIGGERS)):
             continue
 
         matched_districts = []
