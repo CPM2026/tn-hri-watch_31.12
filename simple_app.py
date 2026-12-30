@@ -130,7 +130,9 @@ BLOCKLIST = [
     "maharashtra", "mumbai", "pune", "nagpur", "delhi", "ncr", "noida", "gurugram",
     "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
     "odisha", "bhubaneswar", "sundargarh", "bihar", "patna", "madhya pradesh", "bhopal",
-    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
+    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala",
+    "jalgaon", "pachora", "nagpur", "vidarbha", "marathwada",
+    "build heatstroke wards", "ac beds set up", "adds beds", "no bus shelters",
 ]
 
 DIRECT_TN_FEEDS: Dict[str, Tuple[str, str]] = {
@@ -143,7 +145,13 @@ DIRECT_TN_FEEDS: Dict[str, Tuple[str, str]] = {
 
 def build_hri_queries(scope: str, selected_district: str, start_date: date, end_date: date) -> List[Tuple[str, str]]:
     days_ago = (date.today() - start_date).days
-    time_mod = f"when:{max(days_ago, 1)}d" if days_ago <= 30 else f"after:{start_date.isoformat()} before:{(end_date + timedelta(days=1)).isoformat()}"
+    ta_mod = time_mod if days_ago <= 30 else ""
+    # Replace the Tamil queries in build_hri_queries() with:
+    ("ta", f"வெயில் பலி தமிழ்நாடு {ta_mod}".strip()),
+    ("ta", f"சூரிய தாக்கம் தமிழ்நாடு {ta_mod}".strip()),
+    ("ta", f"வெயில் மயக்கம் சென்னை {ta_mod}".strip()),
+    ("ta", f"வெப்ப அலை உயிரிழப்பு {ta_mod}".strip()),
+    ("ta", f"வெயில் கொடுமை பலி {ta_mod}".strip()),
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
@@ -255,8 +263,7 @@ def scan_hri_media(scope: str, selected_district: str, start_date: date, end_dat
                     matched_districts.append((parent_dist, place_ta))
 
         if not matched_districts:
-            is_explicit_hri = any(k in text_lower for k in ["heatstroke", "heat stroke", "sunstroke", "sun stroke", "சூரிய தாக்கம்", "வெயில் பலி"])
-            if scope == "Statewide (All 38 TN Districts)" and ("tamil nadu" in text_lower or "தமிழ்நாடு" in text_raw or is_explicit_hri):
+            if scope == "Statewide (All 38 TN Districts)" and ("tamil nadu" in text_lower or "தமிழ்நாடு" in text_raw):
                 matched_districts.append(("Tamil Nadu (Statewide)", "Tamil Nadu"))
             else:
                 continue
@@ -274,8 +281,8 @@ def scan_hri_media(scope: str, selected_district: str, start_date: date, end_dat
 
         outcome = "Suspected Heat Death" if any(w in text_lower for w in ["die", "died", "death", "dead", "succumb", "fatality", "பலி", "உயிரிழ", "மரணம்", "இறப்பு"]) else "HRI Case (Morbidity)"
 
-        cleaned_num = re.sub(r"\b\d{1,3}[\s-]*(year|yr|celsius|°c|degree|c|வயது|டிகிரி)\b", "", text_lower)
-        cnt_match = re.search(r"\b(\d{1,3})\s*(people|persons|workers|laborers|labourers|cases|deaths|dead|died|patients|men|women|children|students|பேர்|தொழிலாளர்கள்|மாணவர்கள்|உயிரிழப்பு|பலி)?\b", cleaned_num)
+        cleaned_num = re.sub(r"\b\d{1,3}(?:\.\d+)?\s*(?:year|yr|years|celsius|fahrenheit|°\s*[cf]|degree[s]?|c|f|வயது|டிகிரி)\b", "", text_lower)
+        cnt_match = re.search(r"\b(\d{1,3})\s*(people|persons|workers|laborers|labourers|cases|deaths|dead|died|patients|men|women|children|students|பேர்|தொழிலாளர்கள்|மாணவர்கள்|உயிரிழப்பு|பலி)\b", cleaned_num)
         count = int(cnt_match.group(1)) if cnt_match and int(cnt_match.group(1)) < 500 else 1
 
         for dist, loc_hit in matched_districts:
