@@ -1,16 +1,20 @@
 # pipeline.py
+import os
 import json
-import re
 import urllib.parse
+from datetime import datetime, timezone, timedelta
 import feedparser
+import pandas as pd
 from bs4 import BeautifulSoup
 from deep_translator import GoogleTranslator
 from openai import OpenAI
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from tn_sapcchh_data import map_tn_location
+from weather_service import fetch_all_tn_districts_weather, compute_sapcchh_alert_tier
 
-# Bilingual Tamil & English HRI search queries (Section 3.1 Keyword Expansion)
+IST = timezone(timedelta(hours=5, minutes=30))
+
 HRI_QUERIES = [
     ("en", '"heat stroke" OR "sunstroke" OR "heatwave" "Tamil Nadu"'),
     ("en", '"heat exhaustion" OR "dehydration" hospital "Tamil Nadu"'),
@@ -27,11 +31,7 @@ STRICT EXCLUSION RULES:
 - If no actionable HRI case or death occurred in Tamil Nadu, return {"events": []}.
 
 CLINICAL CATEGORIES (TN SAPCCHH Annexure 7):
-- "Heat Stroke": High body temp >=39C, unconsciousness, fainting in sun, sunstroke, suspected heat death.
-- "Heat Exhaustion": Heavy sweating, dizziness, weakness, nausea, vomiting from heat.
-- "Heat Cramps": Painful muscle spasms in legs/abdomen after exertion in heat.
-- "Dehydration": Severe fluid/electrolyte loss requiring ORS or IV fluids.
-- "Heat Rash": Skin blisters/prickly heat clusters.
+"Heat Stroke", "Heat Exhaustion", "Heat Cramps", "Dehydration", "Heat Rash"
 
 VULNERABLE GROUPS (TN SAPCCHH Chapter 7):
 "Outdoor Worker", "Construction/MNREGS", "Elderly", "Child", "Pregnant Woman", "Traffic Police", "General"
@@ -53,15 +53,11 @@ Return valid JSON matching this exact schema:
 """
 
 def clean_html(raw_html: str) -> str:
-    if not raw_html:
-        return ""
-    return BeautifulSoup(raw_html, "html.parser").get_text(" ", strip=True)
+    return BeautifulSoup(raw_html or "", "html.parser").get_text(" ", strip=True)
 
 def ingest_tn_hri_news(max_per_query: int = 8) -> list[dict]:
-    """Stage 1: Ingests Tamil & English news title + description tags via Google News RSS."""
     seen_urls = set()
     articles = []
-
     for lang, query in HRI_QUERIES:
         encoded_q = urllib.parse.quote(query)
         hl = "ta-IN" if lang == "ta" else "en-IN"
@@ -72,11 +68,7 @@ def ingest_tn_hri_news(max_per_query: int = 8) -> list[dict]:
             if entry.link in seen_urls:
                 continue
             seen_urls.add(entry.link)
-
-            title = clean_html(entry.get("title", ""))
-            desc = clean_html(entry.get("summary", ""))
-            raw_text = f"{title}. {desc}".strip()
-
+            raw_text = f"{clean_html(entry.get('title', ''))}. {clean_html(entry.get('summary', ''))}".strip()
             articles.append({
                 "lang": lang,
                 "published": entry.get("published", ""),
@@ -87,7 +79,6 @@ def ingest_tn_hri_news(max_per_query: int = 8) -> list[dict]:
     return articles
 
 def translate_to_english(text: str, lang: str) -> str:
-    """Stage 2: Translates Tamil text to English prior to LLM extraction."""
     if lang == "en":
         return text
     try:
@@ -95,8 +86,7 @@ def translate_to_english(text: str, lang: str) -> str:
     except Exception:
         return text
 
-def extract_hri_events(english_text: str, client: OpenAI, model: str = "gpt-4o-mini") -> list[dict]:
-    """Stage 3: Few-shot LLM structured HRI event extraction."""
+def extract_hri_events(english_text: str, client: OpenAI, model: str) -> list[dict]:
     try:
         response = client.chat.completions.create(
             model=model,
@@ -104,36 +94,14 @@ def extract_hri_events(english_text: str, client: OpenAI, model: str = "gpt-4o-m
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": "Example 1: Vellore: 62-year-old daily wage worker collapses and dies of suspected sunstroke as mercury hits 42C.\nOutput: "
-                    + json.dumps({
-                        "events": [{
-                            "Condition": "Heat Stroke",
-                            "Location": "Vellore",
-                            "Incident": "death",
-                            "Incident_Type": "new",
-                            "Count": 1,
-                            "Vulnerable_Group": "Outdoor Worker",
-                            "Reported_Temp_C": 42.0
-                        }]
-                    })
-                },
-                {
-                    "role": "user",
-                    "content": "Example 2: IMD forecasts heatwave in Tamil Nadu for next 3 days; health dept advises drinking ORS.\nOutput: "
-                    + json.dumps({"events": []})
-                },
                 {"role": "user", "content": f"Extract HRI events from this article:\n{english_text}"},
             ],
         )
-        parsed = json.loads(response.choices[0].message.content)
-        return parsed.get("events", [])
-    except Exception as e:
+        return json.loads(response.choices[0].message.content).get("events", [])
+    except Exception:
         return []
 
 def cluster_events_dfs(events: list[dict], sim_threshold: float = 0.45) -> list[dict]:
-    """Stage 4: Cosine similarity + DFS graph clustering to deduplicate multi-outlet reports."""
     n = len(events)
     if n == 0:
         return []
@@ -142,17 +110,17 @@ def cluster_events_dfs(events: list[dict], sim_threshold: float = 0.45) -> list[
         return events
 
     corpus = [f"{e['Condition']} {e['District']} {e['Incident']} {e['English_Text']}" for e in events]
-    tfidf = TfidfVectorizer(stop_words="english").fit_transform(corpus)
-    sim_matrix = cosine_similarity(tfidf)
+    sim_matrix = cosine_similarity(TfidfVectorizer(stop_words="english").fit_transform(corpus))
 
-    # Build adjacency matrix enforcing same District, Condition, and Incident type
     adj = [[0] * n for _ in range(n)]
     for i in range(n):
         for j in range(i + 1, n):
-            same_district = events[i]["District"] == events[j]["District"]
-            same_condition = events[i]["Condition"] == events[j]["Condition"]
-            same_incident = events[i]["Incident"] == events[j]["Incident"]
-            if same_district and same_condition and same_incident and sim_matrix[i][j] >= sim_threshold:
+            if (
+                events[i]["District"] == events[j]["District"]
+                and events[i]["Condition"] == events[j]["Condition"]
+                and events[i]["Incident"] == events[j]["Incident"]
+                and sim_matrix[i][j] >= sim_threshold
+            ):
                 adj[i][j] = adj[j][i] = 1
 
     visited = [False] * n
@@ -161,21 +129,27 @@ def cluster_events_dfs(events: list[dict], sim_threshold: float = 0.45) -> list[
     def dfs(node: int, cid: int):
         visited[node] = True
         events[node]["Cluster_ID"] = cid
-        for neighbor in range(n):
-            if adj[node][neighbor] == 1 and not visited[neighbor]:
-                dfs(neighbor, cid)
+        for nxt in range(n):
+            if adj[node][nxt] == 1 and not visited[nxt]:
+                dfs(nxt, cid)
 
     for i in range(n):
         if not visited[i]:
             cluster_id += 1
             dfs(i, cluster_id)
-
     return events
 
-def run_full_pipeline(api_key: str, base_url: str = None, model: str = "gpt-4o-mini", custom_articles: list[dict] = None) -> list[dict]:
-    """Runs End-to-End Ingestion -> Translation -> Extraction -> TN Mapping -> DFS Clustering."""
+def run_full_pipeline(
+    api_key: str,
+    base_url: str = None,
+    model: str = "gpt-4o-mini",
+    custom_articles: list[dict] = None,
+    weather_map: dict = None
+) -> tuple[list[dict], dict]:
     client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+    weather_data = weather_map if weather_map is not None else fetch_all_tn_districts_weather()
     articles = custom_articles if custom_articles is not None else ingest_tn_hri_news()
+    scan_timestamp = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
 
     extracted_records = []
     for art in articles:
@@ -185,18 +159,31 @@ def run_full_pipeline(api_key: str, base_url: str = None, model: str = "gpt-4o-m
         for ev in events:
             tn_geo = map_tn_location(ev.get("Location", ""))
             if not tn_geo.get("matched"):
-                continue  # Discard non-Tamil Nadu events (Section 3.4)
+                continue
+
+            dist = tn_geo["district"]
+            w_info = weather_data.get(dist, {})
+            today_temp = w_info.get("today_max_c")
+            yest_temp = w_info.get("yesterday_max_c")
+            thresh = tn_geo["imd_heatwave_threshold_c"]
+
+            # Escalate alert tier to at least Yellow when an active HRI media event is found
+            if today_temp is not None:
+                alert_tier, _ = compute_sapcchh_alert_tier(today_temp, yest_temp or today_temp, thresh, has_media_hri=True)
+            else:
+                alert_tier = "Yellow"
 
             extracted_records.append({
-                "District": tn_geo["district"],
+                "Scan_Timestamp_IST": scan_timestamp,
+                "District": dist,
                 "HUD": tn_geo["hud"],
                 "DDHS_Nodal_Officer": tn_geo["ddhs_officer"],
                 "Priority_District": tn_geo["is_priority_district"],
-                "Geo_Zone": tn_geo["geo_zone"],
-                "IMD_Threshold_C": tn_geo["imd_heatwave_threshold_c"],
+                "Live_Max_Temp_C": today_temp,
+                "IMD_Threshold_C": thresh,
+                "SAPCCHH_Alert_Tier": alert_tier,
                 "Condition": ev.get("Condition", "Heat Stroke"),
                 "Incident": ev.get("Incident", "case"),
-                "Incident_Type": ev.get("Incident_Type", "new"),
                 "Count": ev.get("Count") or 1,
                 "Vulnerable_Group": ev.get("Vulnerable_Group", "General"),
                 "Reported_Temp_C": ev.get("Reported_Temp_C"),
@@ -204,7 +191,32 @@ def run_full_pipeline(api_key: str, base_url: str = None, model: str = "gpt-4o-m
                 "Source": art["source"],
                 "URL": art["url"],
                 "English_Text": eng_text,
-                "Original_Text": art["original_text"],
             })
 
-    return cluster_events_dfs(extracted_records)
+    clustered = cluster_events_dfs(extracted_records)
+    return clustered, weather_data
+
+# CLI Entrypoint for GitHub Actions Automated Cron Job
+if __name__ == "__main__":
+    api_key = os.environ.get("LLM_API_KEY", "")
+    base_url = os.environ.get("LLM_BASE_URL") or None
+    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+
+    if not api_key:
+        raise ValueError("LLM_API_KEY environment variable is required for scheduled runs.")
+
+    alerts, _ = run_full_pipeline(api_key=api_key, base_url=base_url, model=model)
+    os.makedirs("data", exist_ok=True)
+    log_path = "data/alerts_log.csv"
+
+    if alerts:
+        new_df = pd.DataFrame(alerts)
+        if os.path.exists(log_path):
+            old_df = pd.read_csv(log_path)
+            combined = pd.concat([old_df, new_df], ignore_index=True).drop_duplicates(subset=["URL", "District", "Condition"])
+        else:
+            combined = new_df
+        combined.to_csv(log_path, index=False)
+        print(f"Logged {len(alerts)} HRI alerts to {log_path}.")
+    else:
+        print("No new Tamil Nadu HRI alerts detected during scheduled scan.")
