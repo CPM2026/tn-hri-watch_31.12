@@ -107,19 +107,29 @@ CHENNAI_LOCALITIES_TA: Dict[str, str] = {
 # ==============================================================================
 
 HEAT_TRIGGERS = [
+    # Medical & Meteorological
     "heatstroke", "heat stroke", "sunstroke", "sun stroke", "heatwave", "heat wave",
     "heat exhaustion", "heat cramps", "heat rash", "hyperthermia", "dehydration", "dehydrated",
-    "scorching heat", "sweltering heat", "extreme heat",
-    "வெயில்", "வெப்ப", "சூரிய தாக்கம்", "சூரிய வெப்பம்", "நீர்ச்சத்து", "அனல்"
+    # Everyday Chennai Journalism Words
+    "heat", "hot", "sun", "sunny", "summer", "scorching", "sweltering", "blistering",
+    "sizzling", "mercury", "temperature", "kathiri", "agni natchathiram",
+    # Tamil Everyday & Clinical Words
+    "வெயில்", "வெப்ப", "சூரிய", "நீர்ச்சத்து", "அனல்", "கோடை", "கத்திரி", "அக்னி நட்சத்திரம்"
 ]
 
 IMPACT_TRIGGERS = [
-    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed",
-    "fatality", "hospital", "hospitalised", "hospitalized", "admitted", "faint", "fainted",
-    "collapse", "collapsed", "unconscious", "case", "cases", "victim", "suffer", "suffering",
-    "exhaustion", "cramps", "rash", "treatment", "ambulance", "108", "ors",
+    # Mortality & Emergency
+    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed", "fatality",
+    "hospital", "hospitalised", "hospitalized", "admitted", "icu", "emergency", "ambulance", "108",
+    # Everyday Symptoms & Morbidity
+    "faint", "fainted", "faints", "collapse", "collapsed", "collapses", "unconscious", "dizzy", "dizziness",
+    "ill", "illness", "sick", "fever", "rash", "rashes", "prickly heat", "boils", "fatigue", "exhausted",
+    "exhaustion", "cramps", "burn", "sunburn", "skin", "patients", "opd", "cases", "victim", "suffer",
+    "suffering", "treatment", "ors", "iv fluid", "saline", "giddiness", "nausea", "vomiting",
+    # Tamil Everyday Symptoms & Emergency Words
     "பலி", "உயிரிழ", "மரணம்", "இறப்பு", "மயங்கி", "மயக்கம்", "சுருண்டு",
-    "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "அவதி", "மயக்கமடைந்த"
+    "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "அவதி", "மயக்கமடைந்த",
+    "காய்ச்சல்", "வேர்க்குரு", "கொப்புளம்", "சோர்வு", "வாந்தி", "தலைசுற்றல்", "நோயாளிகள்"
 ]
 
 BLOCKLIST = [
@@ -192,28 +202,33 @@ def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
     seen_urls = set()
     raw_articles = []
     day_chunks = generate_1day_chunks(start_date, end_date)
-
-    # 1. Build 1-Day Chunked Google News Queries for Chennai
+    # 1. Build 1-Day Chunked Google News Queries for Chennai (Everyday + Clinical Terms)
     tasks = []
     for d_start, d_end in day_chunks:
         next_day = (d_end + timedelta(days=1)).isoformat()
         date_mod = f"after:{d_start.isoformat()} before:{next_day}"
-        q1 = f'(heatstroke OR sunstroke OR "heat stroke" OR "sun stroke") (Chennai OR Tambaram OR Ambattur OR Avadi OR Adyar OR Guindy) {date_mod}'
-        q2 = f'(dehydration OR "heat exhaustion" OR "heatwave" OR "scorching heat") (Chennai OR Royapuram OR Perambur OR Velachery OR Porur) {date_mod}'
+        q1 = f'(heatstroke OR sunstroke OR dehydration OR "heat exhaustion") Chennai {date_mod}'
+        q2 = f'(heat OR sun OR summer OR kathiri) (hospital OR patients OR faint OR collapse OR died) Chennai {date_mod}'
+        q3 = f'(heat OR summer) (fever OR rash OR illness OR OPD OR "Stanley" OR "RGGGH") Chennai {date_mod}'
         tasks.append(("en", q1, d_start, d_end))
         tasks.append(("en", q2, d_start, d_end))
+        tasks.append(("en", q3, d_start, d_end))
 
-    # Add Tamil Archive Queries for Chennai
-    yr = start_date.year
+    # Broad Tamil Chennai Queries (No `after:` operator so Google returns full Tamil results; date-filtered in Python)
     for ta_q in [
-        f"வெயில் சென்னை {yr}",
-        f"சூரிய தாக்கம் சென்னை {yr}",
-        f"வெயில் பலி சென்னை {yr}",
-        f"வெயில் மயக்கம் சென்னை {yr}",
-        f"நீர்ச்சத்து குறைபாடு சென்னை {yr}",
-        "site:dinamalar.com சென்னை வெயில் பலி OR மயக்கம் OR மருத்துவமனை",
+        "வெயில் சென்னை",
+        "வெயில் மயக்கம் சென்னை",
+        "வெயில் மருத்துவமனை சென்னை",
+        "வெயில் பலி சென்னை",
+        "கத்திரி வெயில் சென்னை",
+        "கோடை வெயில் பாதிப்பு சென்னை",
+        "site:dailythanthi.com சென்னை வெயில்",
+        "site:dinamalar.com சென்னை வெயில்",
+        "site:dinakaran.com சென்னை வெயில்",
+        "site:hindutamil.in சென்னை வெயில்",
     ]:
         tasks.append(("ta", ta_q, start_date, end_date))
+
 
     with ThreadPoolExecutor(max_workers=12) as executor:
         futures = [executor.submit(_fetch_single_rss, lang, q, ds, de) for lang, q, ds, de in tasks]
