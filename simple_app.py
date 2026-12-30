@@ -211,9 +211,11 @@ HEAT_TRIGGERS = [
     "heat", "sunstroke", "sun stroke", "heatstroke",
     "heatwave", "heat wave", "dehydration", "scorching"
 ]
+# Update IMPACT_TRIGGERS to include common Indian media phrasing:
 IMPACT_TRIGGERS = [
-    "die", "died", "death", "dead", "succumb", "hospital",
-    "admitted", "faint", "collapse", "unconscious", "ill", "case", "cases", "victim"
+    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed",
+    "hospital", "admitted", "faint", "collapse", "collapsed", "unconscious",
+    "ill", "sick", "case", "cases", "victim", "suffer", "heatstroke", "sunstroke"
 ]
 
 # Add right below IMPACT_TRIGGERS in Part 2 of app.py:
@@ -232,21 +234,32 @@ def build_rss_queries(
     start_date: date,
     end_date: date
 ) -> List[Tuple[str, str]]:
-    """Builds Tamil & English Google News RSS queries with 3-year date filters."""
-    next_day = (end_date + timedelta(days=1)).isoformat()
-    date_filter = f"after:{start_date.isoformat()} before:{next_day}"
+    """Builds clean Tamil & English Google News RSS queries that return reliable results."""
+    days_ago = (date.today() - start_date).days
+    # Google News RSS reliably supports `when:Xd` up to 365d, or `after:/before:` with simple terms
+    if days_ago <= 30:
+        time_mod = f"when:{max(days_ago, 1)}d"
+    else:
+        next_day = (end_date + timedelta(days=1)).isoformat()
+        time_mod = f"after:{start_date.isoformat()} before:{next_day}"
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'("heat stroke" OR "sunstroke" OR "heatwave" OR "heat exhaustion") "Tamil Nadu" {date_filter}'),
-            ("en", f'("dehydration" OR "sun stroke") (hospital OR death OR died) "Tamil Nadu" {date_filter}'),
-            ("ta", f'("வெப்ப அலை" OR "சூரிய தாக்கம்" OR "வெயில் தாக்கம்") தமிழ்நாடு {date_filter}'),
-            ("ta", f'("வெயில் பலி" OR "நீர்ச்சத்து குறைபாடு" OR "மயக்கம்") தமிழ்நாடு {date_filter}'),
+            ("en", f"sunstroke Tamil Nadu {time_mod}"),
+            ("en", f"heatstroke Tamil Nadu {time_mod}"),
+            ("en", f"heatwave death Tamil Nadu {time_mod}"),
+            ("en", f"heat exhaustion dehydration Tamil Nadu {time_mod}"),
+            ("ta", f"சூரிய தாக்கம் தமிழ்நாடு {time_mod}"),
+            ("ta", f"வெப்ப அலை பலி தமிழ்நாடு {time_mod}"),
+            ("ta", f"வெயில் தாக்கம் மருத்துவமனை தமிழ்நாடு {time_mod}"),
         ]
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
-        ("en", f'("heat stroke" OR "sunstroke" OR "heatwave" OR "dehydration" OR "heat") "{selected_district}" {date_filter}'),
-        ("ta", f'("வெப்ப அலை" OR "சூரிய தாக்கம்" OR "வெயில் தாக்கம்" OR "நீர்ச்சத்து") "{ta_dist}" {date_filter}'),
+        ("en", f"heatstroke {selected_district} {time_mod}"),
+        ("en", f"sunstroke {selected_district} {time_mod}"),
+        ("en", f"heatwave {selected_district} {time_mod}"),
+        ("ta", f"வெயில் தாக்கம் {ta_dist} {time_mod}"),
+        ("ta", f"சூரிய தாக்கம் {ta_dist} {time_mod}"),
     ]
 
 def fetch_and_extract_hri(
@@ -518,6 +531,8 @@ if scan_clicked:
         )
 
 results = st.session_state.get("hri_results", [])
+if "hri_results" in st.session_state and df.empty:
+    st.warning("RSS scan completed, but 0 articles matched both a Tamil Nadu district and an active HRI clinical event in this date range. Try expanding the date range or testing Summer 2024 / 2025.")
 df = pd.DataFrame(results) if results else pd.DataFrame()
 
 st.markdown(
