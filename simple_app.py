@@ -228,15 +228,16 @@ DIRECT_TAMIL_FEEDS = {
 # Add inside build_rss_queries() to also target Dinamalar, Dinakaran & Hindu Tamil Thisai directly:
 REGIONAL_SITES_FILTER = "(site:dinamalar.com OR site:dinakaran.com OR site:hindutamil.in OR site:dailythanthi.com OR site:dinamani.com)"
 
+from datetime import date, datetime, timedelta  # Make sure datetime is imported at line 3
+
 def build_rss_queries(
     scope: str,
     selected_district: str,
     start_date: date,
     end_date: date
 ) -> List[Tuple[str, str]]:
-    """Builds clean Tamil & English Google News RSS queries that return reliable results."""
+    """Builds Statewide queries covering major TN regional hubs + District-wise queries."""
     days_ago = (date.today() - start_date).days
-    # Google News RSS reliably supports `when:Xd` up to 365d, or `after:/before:` with simple terms
     if days_ago <= 30:
         time_mod = f"when:{max(days_ago, 1)}d"
     else:
@@ -245,21 +246,21 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f"sunstroke Tamil Nadu {time_mod}"),
-            ("en", f"heatstroke Tamil Nadu {time_mod}"),
-            ("en", f"heatwave death Tamil Nadu {time_mod}"),
-            ("en", f"heat exhaustion dehydration Tamil Nadu {time_mod}"),
-            ("ta", f"சூரிய தாக்கம் தமிழ்நாடு {time_mod}"),
-            ("ta", f"வெப்ப அலை பலி தமிழ்நாடு {time_mod}"),
-            ("ta", f"வெயில் தாக்கம் மருத்துவமனை தமிழ்நாடு {time_mod}"),
+            ("en", f'sunstroke ("Tamil Nadu" OR Chennai OR Madurai OR Vellore OR Coimbatore OR Trichy) {time_mod}'),
+            ("en", f'heatstroke ("Tamil Nadu" OR Chennai OR Salem OR Erode OR Tirunelveli OR Thanjavur) {time_mod}'),
+            ("en", f'heatwave death ("Tamil Nadu" OR Chennai OR Madurai OR Vellore) {time_mod}'),
+            ("en", f'dehydration hospital ("Tamil Nadu" OR Chennai OR Coimbatore) {time_mod}'),
+            ("ta", f'சூரிய தாக்கம் தமிழ்நாடு {time_mod}'),
+            ("ta", f'வெப்ப அலை பலி தமிழ்நாடு {time_mod}'),
+            ("ta", f'வெயில் தாக்கம் மருத்துவமனை தமிழ்நாடு {time_mod}'),
         ]
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
-        ("en", f"heatstroke {selected_district} {time_mod}"),
-        ("en", f"sunstroke {selected_district} {time_mod}"),
-        ("en", f"heatwave {selected_district} {time_mod}"),
-        ("ta", f"வெயில் தாக்கம் {ta_dist} {time_mod}"),
-        ("ta", f"சூரிய தாக்கம் {ta_dist} {time_mod}"),
+        ("en", f'heatstroke "{selected_district}" {time_mod}'),
+        ("en", f'sunstroke "{selected_district}" {time_mod}'),
+        ("en", f'heatwave "{selected_district}" {time_mod}'),
+        ("ta", f'வெயில் தாக்கம் "{ta_dist}" {time_mod}'),
+        ("ta", f'சூரிய தாக்கம் "{ta_dist}" {time_mod}'),
     ]
 
 def fetch_and_extract_hri(
@@ -307,13 +308,19 @@ def fetch_and_extract_hri(
             seen_urls.add(entry.link)
             title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
             desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
+            pub_struct = entry.get("published_parsed")
+            pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.min
+
             raw_articles.append({
                 "lang": lang,
-                "published": entry.get("published", ""),
+                "pub_dt": pub_dt,
+                "published": pub_dt.strftime("%Y-%m-%d") if pub_struct else entry.get("published", "")[:16],
                 "source": entry.get("source", {}).get("title", "News Portal"),
                 "url": entry.link,
+                "title": title,
                 "original_text": f"{title}. {desc}".strip(),
             })
+
 
     records = []
     for art in raw_articles:
@@ -334,15 +341,15 @@ def fetch_and_extract_hri(
         ):
             continue
 
+        # Strict district matching for BOTH Statewide and District-Wise modes
         matched_districts = []
-        if scope != "Statewide (All 38 TN Districts)":
-            matched_districts.append((selected_district, selected_district))
-        else:
-            for place in sorted(TN_PLACE_TO_DISTRICT.keys(), key=len, reverse=True):
-                if re.search(rf"\b{re.escape(place.lower())}\b", text_lower):
-                    parent_dist = TN_PLACE_TO_DISTRICT[place]
-                    if parent_dist not in [m[0] for m in matched_districts]:
-                        matched_districts.append((parent_dist, place))
+        for place in sorted(TN_PLACE_TO_DISTRICT.keys(), key=len, reverse=True):
+            if re.search(rf"\b{re.escape(place.lower())}\b", text_lower):
+                parent_dist = TN_PLACE_TO_DISTRICT[place]
+                if scope != "Statewide (All 38 TN Districts)" and parent_dist != selected_district:
+                    continue
+                if parent_dist not in [m[0] for m in matched_districts]:
+                    matched_districts.append((parent_dist, place))
 
         if not matched_districts:
             continue
@@ -411,6 +418,9 @@ def fetch_and_extract_hri(
                 "Headline_Summary_EN": eng_text,
             })
 
+    # Sort chronologically (Oldest -> Newest)
+    records.sort(key=lambda r: r["Sort_DT"])
+    
     n = len(records)
     if n <= 1:
         for r in records:
@@ -567,14 +577,18 @@ with tab1:
 
         st.subheader("🩺 Human-in-the-Loop Verification & IDSP / NPCCHH Export Table")
         display_cols = [
-            "Cluster_ID", "Published_Date", "NPCCHH_Alert_Tier", "District", "Reported_Location",
-            "Period_Max_Temp_C", "NPCCHH_Threshold_C", "NPCCHH_Case_Definition",
-            "Outcome", "Count", "Vulnerable_Group", "Language", "Source", "URL"
+            "Published_Date", "Cluster_ID", "NPCCHH_Alert_Tier", "District",
+            "Article_Title", "URL", "NPCCHH_Case_Definition", "Outcome",
+            "Count", "Vulnerable_Group", "Period_Max_Temp_C", "NPCCHH_Threshold_C",
+            "Language", "Source"
         ]
         edited_df = st.data_editor(
             df[display_cols],
             use_container_width=True,
-            column_config={"URL": st.column_config.LinkColumn("Source Article")},
+            column_config={
+                "Article_Title": st.column_config.TextColumn("Article Headline", width="large"),
+                "URL": st.column_config.LinkColumn("Read Article", display_text="Open Link ↗"),
+            },
             num_rows="dynamic"
         )
         st.download_button(
