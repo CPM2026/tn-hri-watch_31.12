@@ -1,4 +1,4 @@
-# Part 1 of 6 (Lines 1–105: Imports, 38-District Coordinates, Tamil Names & English Place Mapper)
+# Part 1 of 9 (Lines 1–75: Imports, Page Setup & 38-District Coordinates)
 import re
 import urllib.parse
 from datetime import date, datetime, timedelta
@@ -61,6 +61,7 @@ DISTRICT_COORDS: Dict[str, Tuple[float, float]] = {
     "Villupuram": (11.9401, 79.4861), "Virudhunagar": (9.5680, 77.9624),
 }
 
+# Part 2 of 9 (Lines 76–150: Tamil District Names + English & Tamil Sub-District/Town Location Dictionaries)
 DISTRICT_TAMIL_NAMES: Dict[str, str] = {
     "Ariyalur": "அரியலூர்", "Chengalpattu": "செங்கல்பட்டு", "Chennai": "சென்னை",
     "Coimbatore": "கோவை", "Cuddalore": "கடலூர்", "Dharmapuri": "தருமபுரி",
@@ -98,7 +99,6 @@ TN_PLACE_TO_DISTRICT: Dict[str, str] = {
     "Neyveli": "Cuddalore", "Chidambaram": "Cuddalore",
 }
 
-# Part 2 of 6 (Lines 106–215: Native Tamil Place Dictionary & Safe Open-Meteo 3-Year Weather Engine)
 TAMIL_PLACE_TO_DISTRICT: Dict[str, str] = {
     "அரியலூர்": "Ariyalur", "செங்கல்பட்டு": "Chengalpattu", "தாம்பரம்": "Chengalpattu",
     "சென்னை": "Chennai", "அடையாறு": "Chennai", "மாதவரம்": "Chennai",
@@ -132,6 +132,7 @@ TAMIL_PLACE_TO_DISTRICT: Dict[str, str] = {
     "விருதுநகர்": "Virudhunagar", "சிவகாசி": "Virudhunagar", "ராஜபாளையம்": "Virudhunagar",
 }
 
+# Part 3 of 9 (Lines 151–235: NPCCHH Thresholds, Alert Color Tiers & 3-Year Open-Meteo Weather Engine)
 # ==============================================================================
 # 2. NPCCHH THRESHOLDS & HISTORICAL / REAL-TIME WEATHER ENGINE
 # ==============================================================================
@@ -214,15 +215,34 @@ def fetch_tn_weather_for_window(target_end_date: date) -> dict:
             }
     return weather_map
 
-# Part 3 of 6 (Lines 216–320: Native Tamil + English Triggers, 9-Query Bilingual RSS Builder & Unlimited RSS Feed Collector)
+# Part 4 of 9 (Lines 236–315: High-Recall Bilingual Clinical Triggers, Non-TN Blocklist & Direct Tamil Regional RSS Feeds)
 # ==============================================================================
 # 3. NATIVE BILINGUAL (TAMIL + ENGLISH) RSS INGESTION & CLINICAL EXTRACTOR
 # ==============================================================================
 
 HEAT_TRIGGERS = [
-    "heat", "sunstroke", "sun stroke", "heatstroke", "heatwave", "heat wave",
-    "dehydration", "scorching", "sweltering", "mercury", "sun",
-    "வெயில்", "வெப்ப", "சூரிய தாக்கம்", "சூரிய வெப்பம்", "நீர்ச்சத்து", "அனல்"
+    "heat", "sunstroke", "sun stroke", "heatstroke", "heat wave", "heatwave",
+    "dehydration", "dehydrated", "hyperthermia", "scorching", "sweltering",
+    "blistering", "mercury", "sunburn", "sun burn",
+    "வெயில்", "வெப்ப", "சூரிய தாக்கம்", "சூரிய வெப்பம்", "நீர்ச்சத்து",
+    "அனல்", "கோடை வெயில்", "சுட்டெரிக்கும்", "வெப்பநிலை"
+]
+
+IMPACT_TRIGGERS = [
+    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed",
+    "fatality", "fatalities", "hospital", "hospitalised", "hospitalized", "admitted",
+    "faint", "fainted", "collapse", "collapsed", "unconscious", "dizzy", "dizziness",
+    "ill", "illness", "sick", "case", "cases", "victim", "victims", "suffer", "suffering",
+    "exhaustion", "cramps", "rash", "treatment", "ward", "ambulance", "108", "ors",
+    "பலி", "உயிரிழ", "மரணம்", "இறப்பு", "மயங்கி", "மயக்கம்", "சுருண்டு",
+    "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "அவதி", "மயக்கமடைந்த",
+    "ஆம்புலன்ஸ்", "அவசர சிகிச்சை", "நீர்ச்சத்து குறைபாடு"
+]
+
+NOISE_KEYWORDS = [
+    "forecast", "likely to", "expected to", "imd predicts", "school holiday",
+    "summer vacation", "advisory issued", "tips to beat", "how to stay cool",
+    "வானிலை ஆய்வு மையம்", "பள்ளிகளுக்கு விடுமுறை", "கோடை விடுமுறை", "முன்னெச்சரிக்கை நடவடிக்கை"
 ]
 
 NON_TN_AND_ACCIDENT_BLOCKLIST = [
@@ -235,36 +255,42 @@ NON_TN_AND_ACCIDENT_BLOCKLIST = [
     "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
 ]
 
-IMPACT_TRIGGERS = [
-    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed",
-    "hospital", "admitted", "faint", "fainted", "collapse", "collapsed",
-    "unconscious", "ill", "sick", "case", "cases", "victim", "suffer",
-    "பலி", "உயிரிழ", "மரணம்", "இறப்பு", "மயங்கி", "மயக்கம்",
-    "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "சுருண்டு விழுந்த"
-]
+DIRECT_TN_RSS_FEEDS: Dict[str, Tuple[str, str]] = {
+    "Daily Thanthi (தினத்தந்தி)": (
+        "ta",
+        urllib.parse.urlunparse(("https", "www." + "dailythanthi.com", "/feed", "", "", ""))
+    ),
+    "Oneindia Tamil (ஒன்இந்தியா தமிழ்)": (
+        "ta",
+        urllib.parse.urlunparse(("https", "tamil." + "oneindia.com", "/rss/feeds/tamil-news-fb.xml", "", "", ""))
+    ),
+    "Dinamani (தினமணி)": (
+        "ta",
+        urllib.parse.urlunparse(("https", "www." + "dinamani.com", "/rss/tamil-nadu.xml", "", "", ""))
+    ),
+    "The Hindu - Tamil Nadu": (
+        "en",
+        urllib.parse.urlunparse(("https", "www." + "thehindu.com", "/news/national/tamil-nadu/feeder/default.rss", "", "", ""))
+    ),
+    "New Indian Express - TN": (
+        "en",
+        urllib.parse.urlunparse(("https", "www." + "newindianexpress.com", "/states/tamil-nadu/rssfeed/", "", "", ""))
+    ),
+}
 
-NOISE_KEYWORDS = [
-    # Weather forecasts & general advice
-    "forecast", "likely to", "expected to", "imd predicts", "school holiday",
-    "summer vacation", "advisory issued", "tips to beat", "how to stay cool",
-    "eye protection", "eyes need protection", "why your eyes",
-    "வானிலை ஆய்வு மையம்", "பள்ளிகளுக்கு விடுமுறை", "கோடை விடுமுறை", "முன்னெச்சரிக்கை நடவடிக்கை",
-    # Non-health accidents
-    "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
-    # Other Indian states (prevents national/other-state leakage)
-    "maharashtra", "mumbai", "pune", "nagpur", "delhi", "ncr", "noida", "gurugram",
-    "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
-    "odisha", "bhubaneswar", "bihar", "patna", "madhya pradesh", "bhopal",
-    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
-]
 
+# Part 5 of 9 (Lines 316–395: 18-Query High-Recall Bilingual RSS Builder Covering All 38 Districts & Tamil Portals)
 def build_rss_queries(
     scope: str,
     selected_district: str,
     start_date: date,
     end_date: date
 ) -> List[Tuple[str, str]]:
-    """Queries the exact colloquial English & Tamil phrases used by TN newspapers."""
+    """
+    18-Query High-Recall Matrix:
+    - Covers all 38 TN districts in 6 regional batches (bypasses Google's 100-item single-query cap)
+    - Uses un-dated Tamil queries & site-targeted Tamil portal queries (filtered by date in Python)
+    """
     days_ago = (date.today() - start_date).days
     if days_ago <= 30:
         time_mod = f"when:{max(days_ago, 1)}d"
@@ -274,38 +300,54 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'sunstroke "Tamil Nadu" {time_mod}'),
-            ("en", f'heatstroke "Tamil Nadu" {time_mod}'),
-            ("en", f'heatstroke "Chennai" {time_mod}'),
-            ("en", f'heatwave death "Tamil Nadu" {time_mod}'),
-            ("en", f'dehydration hospital "Tamil Nadu" {time_mod}'),
-            ("ta", f'வெயில் பலி {time_mod}'),
-            ("ta", f'சூரிய தாக்கம் {time_mod}'),
-            ("ta", f'வெயில் மயக்கம் மருத்துவமனை {time_mod}'),
-            ("ta", f'வெப்ப அலை உயிரிழப்பு {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR "heat stroke" OR "sun stroke") "Tamil Nadu" {time_mod}'),
+            ("en", f'("heat exhaustion" OR "dehydration" OR "heat cramps" OR "heat illness") "Tamil Nadu" {time_mod}'),
+            ("en", f'("heatwave" OR "scorching heat") (death OR died OR hospital OR faint OR collapse) "Tamil Nadu" {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Chennai OR Thiruvallur OR Chengalpattu OR Kancheepuram OR Ranipet OR Vellore OR Tirupathur) {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Thiruvannamalai OR Krishnagiri OR Dharmapuri OR Salem OR Namakkal OR Villupuram OR Kallakurichi) {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Coimbatore OR Tiruppur OR Erode OR Nilgiris OR Karur OR Tiruchirapalli OR Perambalur OR Ariyalur) {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Cuddalore OR Mayiladuthurai OR Nagapattinam OR Tiruvarur OR Thanjavur OR Pudukkottai) {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Madurai OR Dindigul OR Theni OR Sivagangai OR Virudhunagar OR Ramanathapuram) {time_mod}'),
+            ("en", f'(heatstroke OR sunstroke OR dehydration OR heat) (Thoothukudi OR Tirunelveli OR Tenkasi OR Kanyakumari) {time_mod}'),
+            ("ta", "வெயில் பலி"),
+            ("ta", "சூரிய தாக்கம்"),
+            ("ta", "வெயில் மயக்கம்"),
+            ("ta", "வெயில் மருத்துவமனை"),
+            ("ta", "வெப்ப அலை உயிரிழப்பு"),
+            ("ta", "நீர்ச்சத்து குறைபாடு வெயில்"),
+            ("ta", "வெயில் கொடுமை உயிரிழப்பு"),
+            ("ta", "site:dinamalar.com வெயில் பலி OR மயக்கம் OR மருத்துவமனை"),
+            ("ta", "site:dinakaran.com OR site:hindutamil.in வெயில் பலி OR சூரிய தாக்கம்"),
         ]
+
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
         ("en", f'heatstroke "{selected_district}" {time_mod}'),
         ("en", f'sunstroke "{selected_district}" {time_mod}'),
-        ("en", f'heatwave "{selected_district}" {time_mod}'),
-        ("ta", f'வெயில் {ta_dist} {time_mod}'),
-        ("ta", f'வெப்ப {ta_dist} {time_mod}'),
+        ("en", f'dehydration "{selected_district}" {time_mod}'),
+        ("en", f'heat hospital "{selected_district}" {time_mod}'),
+        ("en", f'heat death "{selected_district}" {time_mod}'),
+        ("ta", f"வெயில் {ta_dist}"),
+        ("ta", f"வெப்ப {ta_dist}"),
+        ("ta", f"சூரிய தாக்கம் {ta_dist}"),
     ]
 
 
+# Part 6 of 9 (Lines 396–475: Google News + Direct Tamil Regional Newspaper RSS Scraper Loop)
 def fetch_and_extract_hri(
     scope: str,
     selected_district: str,
     start_date: date,
     end_date: date,
     weather_map: dict,
+    high_recall: bool = True,
 ) -> List[dict]:
-    """Scans 100% of RSS entries natively in Tamil & English with zero translation delay."""
+    """Scans 100% of Google News + Direct Tamil Regional Newspaper RSS feeds natively."""
     queries = build_rss_queries(scope, selected_district, start_date, end_date)
     seen_urls = set()
     raw_articles = []
 
+    # 1. Fetch Google News Bilingual RSS Queries
     for lang, q in queries:
         hl = "ta-IN" if lang == "ta" else "en-IN"
         query_params = urllib.parse.urlencode({"q": q, "hl": hl, "gl": "IN", "ceid": f"IN:{lang}"})
@@ -316,41 +358,87 @@ def fetch_and_extract_hri(
             continue
 
         for entry in feed.entries:
-            if entry.link in seen_urls:
+            link = entry.get("link", "")
+            if not link or link in seen_urls:
                 continue
-            seen_urls.add(entry.link)
-            title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
-            desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
+
             pub_struct = entry.get("published_parsed")
             pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.min
+            if pub_struct and not (start_date <= pub_dt.date() <= end_date):
+                continue
+
+            seen_urls.add(link)
+            title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
+            desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
 
             raw_articles.append({
                 "lang": lang,
                 "pub_dt": pub_dt,
                 "published": pub_dt.strftime("%Y-%m-%d") if pub_struct else entry.get("published", "")[:16],
                 "source": entry.get("source", {}).get("title", "News Portal"),
-                "url": entry.link,
+                "url": link,
+                "title": title,
+                "original_text": f"{title}. {desc}".strip(),
+            })
+
+    # 2. Scrape Direct Tamil Regional Newspaper RSS Feeds
+    browser_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    }
+    for portal_name, (feed_lang, direct_url) in DIRECT_TN_RSS_FEEDS.items():
+        try:
+            resp = requests.get(direct_url, headers=browser_headers, timeout=8)
+            if resp.status_code != 200:
+                continue
+            direct_feed = feedparser.parse(resp.content)
+        except Exception:
+            continue
+
+        for entry in direct_feed.entries:
+            link = entry.get("link", "")
+            if not link or link in seen_urls:
+                continue
+
+            pub_struct = entry.get("published_parsed") or entry.get("updated_parsed")
+            pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.now()
+            if pub_struct and not (start_date <= pub_dt.date() <= end_date):
+                continue
+
+            seen_urls.add(link)
+            title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
+            desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
+
+            raw_articles.append({
+                "lang": feed_lang,
+                "pub_dt": pub_dt,
+                "published": pub_dt.strftime("%Y-%m-%d"),
+                "source": portal_name,
+                "url": link,
                 "title": title,
                 "original_text": f"{title}. {desc}".strip(),
             })
 
     st.session_state["raw_scanned_count"] = len(raw_articles)
-    st.session_state["raw_articles_preview"] = [{"Lang": a["lang"], "Date": a["published"], "Source": a["source"], "Title": a["title"]} for a in raw_articles]
+    st.session_state["raw_articles_preview"] = [
+        {"Lang": a["lang"], "Date": a["published"], "Source": a["source"], "Title": a["title"]}
+        for a in raw_articles
+    ]
 
-# Part 4 of 6 (Lines 321–435: Bilingual Location Matcher, NPCCHH Clinical Classifier, Chronological Sort & DFS Deduplicator)
+# Part 7 of 9 (Lines 476–585: Native Tamil & English Clinical Classifier, District Matcher, Chronological Sort & DFS Deduplicator)
     records = []
     for art in raw_articles:
         text_raw = art["original_text"]
         text_lower = text_raw.lower()
 
-        if not (any(h in text_lower for h in HEAT_TRIGGERS) and any(i in text_lower for i in IMPACT_TRIGGERS)):
-            continue
-        # 1. Unconditionally block non-TN states and road/other accidents
         if any(bad in text_lower for bad in NON_TN_AND_ACCIDENT_BLOCKLIST):
             continue
 
-        # 2. Require both a heat/sun trigger AND a human health/death trigger
-        if not (any(h in text_lower for h in HEAT_TRIGGERS) and any(i in text_lower for i in IMPACT_TRIGGERS)):
+        has_heat = any(h in text_lower for h in HEAT_TRIGGERS)
+        has_impact = any(i in text_lower for i in IMPACT_TRIGGERS)
+        if not (has_heat and has_impact):
+            continue
+
+        if not high_recall and any(n in text_lower for n in NOISE_KEYWORDS):
             continue
 
         matched_districts = []
@@ -369,13 +457,11 @@ def fetch_and_extract_hri(
                 if parent_dist not in [m[0] for m in matched_districts]:
                     matched_districts.append((parent_dist, place_ta))
 
-        # Right after checking TN_PLACE_TO_DISTRICT and TAMIL_PLACE_TO_DISTRICT:
         if not matched_districts:
             if scope == "Statewide (All 38 TN Districts)" and ("tamil nadu" in text_lower or "தமிழ்நாடு" in text_raw):
                 matched_districts.append(("Tamil Nadu (Statewide)", "Tamil Nadu"))
             else:
                 continue
-
 
         if any(w in text_lower for w in [
             "stroke", "sunstroke", "sun stroke", "unconscious", "collapse", "died", "death", "dead",
@@ -420,7 +506,7 @@ def fetch_and_extract_hri(
             vuln = "General Population"
 
         for dist, loc_hit in matched_districts:
-            w_info = weather_map.get(dist, {})
+            w_info = weather_map.get(dist, weather_map.get("Chennai", {}))
             max_t = w_info.get("max_temp_c")
             prev_t = w_info.get("prev_max_c")
             thresh = w_info.get("threshold_c", 40.0)
@@ -474,7 +560,8 @@ def fetch_and_extract_hri(
 
     return records
 
-# Part 5 of 6 (Lines 436–545: 3-Year Historical Calendar Sidebar, NPCCHH KPI Cards & Chronological Verification Queue)
+
+# Part 8 of 9 (Lines 586–675: Sidebar with 3-Year Calendar, High-Recall Toggle, 6 KPI Cards & 3-Column Charts)
 # ==============================================================================
 # 4. STREAMLIT UI: 3-YEAR CALENDAR, DISTRICT RSS & NPCCHH DASHBOARD
 # ==============================================================================
@@ -531,6 +618,12 @@ with st.sidebar:
     else:
         start_dt = end_dt = date_range[0] if isinstance(date_range, tuple) else date_range
 
+    high_recall = st.toggle(
+        "📡 High-Recall Mode (Capture All HRI News)",
+        value=True,
+        help="Captures all heat-related morbidity, hospital admissions, fainting, dehydration, and advisories across all 38 districts."
+    )
+
     scan_clicked = st.button("🚀 Fetch HRI RSS & Weather Data", type="primary", use_container_width=True)
 
 weather_map = fetch_tn_weather_for_window(end_dt)
@@ -543,6 +636,7 @@ if scan_clicked:
             start_date=start_dt,
             end_date=end_dt,
             weather_map=weather_map,
+            high_recall=high_recall,
         )
 
 results = st.session_state.get("hri_results", [])
@@ -553,17 +647,21 @@ st.markdown(
     f"**Scope:** `{selected_district if scope != 'Statewide (All 38 TN Districts)' else 'All 38 TN Districts'}`"
 )
 if "raw_scanned_count" in st.session_state:
-    st.caption(f"Scanned **{st.session_state['raw_scanned_count']}** unique Tamil & English RSS articles in this window.")
+    st.caption(f"Scanned **{st.session_state['raw_scanned_count']}** unique Tamil & English RSS articles across regional portals & Google News.")
 
 if "hri_results" in st.session_state and df.empty:
-    st.warning("RSS scan completed, but 0 articles matched both a Tamil Nadu district and an active HRI clinical event in this date range.")
+    st.warning("RSS scan completed, but 0 articles matched both a Tamil Nadu location and an active HRI clinical event in this date range.")
 
-k1, k2, k3, k4, k5 = st.columns(5)
+ta_articles = int((df["Language"] == "Tamil").sum()) if not df.empty else 0
+en_articles = int((df["Language"] == "English").sum()) if not df.empty else 0
+
+k1, k2, k3, k4, k5, k6 = st.columns(6)
 k1.metric("Unique HRI Event Clusters", df["Cluster_ID"].nunique() if not df.empty else 0)
 k2.metric("Suspected HRI Morbidity", int(df[df["Outcome"] == "HRI Morbidity (Case)"]["Count"].sum()) if not df.empty else 0)
 k3.metric("Suspected Heat Deaths", int(df[df["Outcome"] == "Suspected Heat Death"]["Count"].sum()) if not df.empty else 0)
 k4.metric("Heat Stroke (Severe CNS)", int(df[df["NPCCHH_Case_Definition"].str.contains("Heat Stroke")]["Count"].sum()) if not df.empty else 0)
-k5.metric("Districts ≥ IMD Threshold", sum(1 for w in weather_map.values() if (w["max_temp_c"] or 0) >= w["threshold_c"]))
+k5.metric("Language Split (TA / EN)", f"{ta_articles} TA / {en_articles} EN")
+k6.metric("Districts ≥ IMD Threshold", sum(1 for w in weather_map.values() if (w["max_temp_c"] or 0) >= w["threshold_c"]))
 
 tab1, tab2, tab3 = st.tabs([
     "📊 NPCCHH Clinical & Surveillance Queue",
@@ -573,14 +671,18 @@ tab1, tab2, tab3 = st.tabs([
 
 with tab1:
     if not df.empty:
-        col_c1, col_c2 = st.columns(2)
+        col_c1, col_c2, col_c3 = st.columns(3)
         with col_c1:
             st.markdown("**HRI Burden by NPCCHH Case Definition**")
             st.bar_chart(df.groupby("NPCCHH_Case_Definition")["Count"].sum())
         with col_c2:
             st.markdown("**District-Wise Burden**")
-            st.bar_chart(df.groupby("District")["Count"].sum())
+            st.bar_chart(df.groupby("District")["Count"].sum().sort_values(ascending=False))
+        with col_c3:
+            st.markdown("**Source Outlet Breakdown (Articles)**")
+            st.bar_chart(df["Source"].value_counts())
 
+# Part 9 of 9 (Lines 676–775: Chronological Verification Table, Raw RSS Debug Expander, OpenStreetMap District Risk Map & NPCCHH Criteria)
         st.subheader("🩺 Chronological Verification & IDSP / NPCCHH Export Table")
         display_cols = [
             "Published_Date", "Cluster_ID", "NPCCHH_Alert_Tier", "District",
@@ -604,12 +706,12 @@ with tab1:
             mime="text/csv"
         )
     else:
-        if "raw_articles_preview" in st.session_state and st.session_state["raw_articles_preview"]:
-            with st.expander("🔎 Inspect Raw Scanned RSS Headlines (Debug View)"):
-                st.dataframe(pd.DataFrame(st.session_state["raw_articles_preview"]), use_container_width=True)
+        st.info("Select your **Statewide** or **District-Wise** scope and **3-Year Date Range** in the sidebar, then click **Fetch HRI RSS & Weather Data**.")
 
+    if "raw_articles_preview" in st.session_state and st.session_state["raw_articles_preview"]:
+        with st.expander("🔎 Inspect Raw Scanned RSS Headlines (Debug View)"):
+            st.dataframe(pd.DataFrame(st.session_state["raw_articles_preview"]), use_container_width=True)
 
-# Part 6 of 6 (Lines 546–625: Interactive OpenStreetMap District Risk Map & NPCCHH Standard Criteria Tab)
 with tab2:
     st.subheader(f"District Heatwave & HRI Risk Map (Weather Reference: {end_dt.strftime('%d %b %Y')})")
     hri_counts = df.groupby("District")["Count"].sum().to_dict() if not df.empty else {}
