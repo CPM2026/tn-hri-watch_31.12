@@ -531,9 +531,11 @@ if scan_clicked:
         )
 
 results = st.session_state.get("hri_results", [])
+df = pd.DataFrame(results) if results else pd.DataFrame()
+
 if "hri_results" in st.session_state and df.empty:
     st.warning("RSS scan completed, but 0 articles matched both a Tamil Nadu district and an active HRI clinical event in this date range. Try expanding the date range or testing Summer 2024 / 2025.")
-df = pd.DataFrame(results) if results else pd.DataFrame()
+
 
 st.markdown(
     f"**Active Window:** `{start_dt.strftime('%d %b %Y')} to {end_dt.strftime('%d %b %Y')}` | "
