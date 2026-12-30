@@ -145,13 +145,8 @@ DIRECT_TN_FEEDS: Dict[str, Tuple[str, str]] = {
 
 def build_hri_queries(scope: str, selected_district: str, start_date: date, end_date: date) -> List[Tuple[str, str]]:
     days_ago = (date.today() - start_date).days
+    time_mod = f"when:{max(days_ago, 1)}d" if days_ago <= 30 else f"after:{start_date.isoformat()} before:{(end_date + timedelta(days=1)).isoformat()}"
     ta_mod = time_mod if days_ago <= 30 else ""
-    # Replace the Tamil queries in build_hri_queries() with:
-    ("ta", f"வெயில் பலி தமிழ்நாடு {ta_mod}".strip()),
-    ("ta", f"சூரிய தாக்கம் தமிழ்நாடு {ta_mod}".strip()),
-    ("ta", f"வெயில் மயக்கம் சென்னை {ta_mod}".strip()),
-    ("ta", f"வெப்ப அலை உயிரிழப்பு {ta_mod}".strip()),
-    ("ta", f"வெயில் கொடுமை பலி {ta_mod}".strip()),
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
@@ -164,8 +159,11 @@ def build_hri_queries(scope: str, selected_district: str, start_date: date, end_
             ("en", f'(heatstroke OR sunstroke OR dehydration) (Cuddalore OR Mayiladuthurai OR Nagapattinam OR Tiruvarur OR Thanjavur OR Pudukkottai) {time_mod}'),
             ("en", f'(heatstroke OR sunstroke OR dehydration) (Madurai OR Dindigul OR Theni OR Sivagangai OR Virudhunagar OR Ramanathapuram) {time_mod}'),
             ("en", f'(heatstroke OR sunstroke OR dehydration) (Thoothukudi OR Tirunelveli OR Tenkasi OR Kanyakumari) {time_mod}'),
-            ("ta", "வெயில் பலி"), ("ta", "சூரிய தாக்கம்"), ("ta", "வெயில் மயக்கம்"),
-            ("ta", "வெயில் மருத்துவமனை"), ("ta", "வெப்ப அலை உயிரிழப்பு"), ("ta", "நீர்ச்சத்து குறைபாடு வெயில்"),
+            ("ta", f"வெயில் பலி தமிழ்நாடு {ta_mod}".strip()),
+            ("ta", f"சூரிய தாக்கம் தமிழ்நாடு {ta_mod}".strip()),
+            ("ta", f"வெயில் மயக்கம் சென்னை {ta_mod}".strip()),
+            ("ta", f"வெப்ப அலை உயிரிழப்பு {ta_mod}".strip()),
+            ("ta", f"வெயில் கொடுமை பலி {ta_mod}".strip()),
             ("ta", "site:dinamalar.com வெயில் பலி OR மயக்கம் OR மருத்துவமனை"),
             ("ta", "site:dinakaran.com OR site:hindutamil.in வெயில் பலி OR சூரிய தாக்கம்"),
         ]
@@ -173,7 +171,9 @@ def build_hri_queries(scope: str, selected_district: str, start_date: date, end_
     return [
         ("en", f'(heatstroke OR sunstroke OR "heat stroke" OR dehydration) "{selected_district}" {time_mod}'),
         ("en", f'("heatwave" OR "scorching heat") (death OR died OR hospital OR faint) "{selected_district}" {time_mod}'),
-        ("ta", f"வெயில் {ta_dist}"), ("ta", f"வெப்ப {ta_dist}"), ("ta", f"சூரிய தாக்கம் {ta_dist}"),
+        ("ta", f"வெயில் {ta_dist} {ta_mod}".strip()),
+        ("ta", f"வெப்ப {ta_dist} {ta_mod}".strip()),
+        ("ta", f"சூரிய தாக்கம் {ta_dist} {ta_mod}".strip()),
     ]
 
 def scan_hri_media(scope: str, selected_district: str, start_date: date, end_date: date) -> List[dict]:
