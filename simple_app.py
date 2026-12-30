@@ -233,9 +233,18 @@ IMPACT_TRIGGERS = [
 ]
 
 NOISE_KEYWORDS = [
+    # Weather forecasts & general advice
     "forecast", "likely to", "expected to", "imd predicts", "school holiday",
     "summer vacation", "advisory issued", "tips to beat", "how to stay cool",
-    "வானிலை ஆய்வு மையம்", "பள்ளிகளுக்கு விடுமுறை", "கோடை விடுமுறை", "முன்னெச்சரிக்கை நடவடிக்கை"
+    "eye protection", "eyes need protection", "why your eyes",
+    "வானிலை ஆய்வு மையம்", "பள்ளிகளுக்கு விடுமுறை", "கோடை விடுமுறை", "முன்னெச்சரிக்கை நடவடிக்கை",
+    # Non-health accidents
+    "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
+    # Other Indian states (prevents national/other-state leakage)
+    "maharashtra", "mumbai", "pune", "nagpur", "delhi", "ncr", "noida", "gurugram",
+    "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
+    "odisha", "bhubaneswar", "bihar", "patna", "madhya pradesh", "bhopal",
+    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
 ]
 
 def build_rss_queries(
@@ -254,17 +263,19 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'sunstroke Tamil Nadu {time_mod}'),
-            ("en", f'heatstroke Tamil Nadu {time_mod}'),
-            ("en", f'heatwave death Tamil Nadu {time_mod}'),
-            ("en", f'heat exhaustion Tamil Nadu {time_mod}'),
-            ("en", f'dehydration hospital Tamil Nadu {time_mod}'),
-            ("ta", f'வெயில் பலி தமிழ்நாடு {time_mod}'),
-            ("ta", f'சூரிய தாக்கம் தமிழ்நாடு {time_mod}'),
-            ("ta", f'வெயில் தாக்கம் உயிரிழப்பு {time_mod}'),
-            ("ta", f'வெப்ப அலை பலி தமிழ்நாடு {time_mod}'),
-            ("ta", f'மயங்கி விழுந்து பலி வெயில் {time_mod}'),
+            ("en", f'sunstroke "Tamil Nadu" {time_mod}'),
+            ("en", f'heatstroke "Tamil Nadu" {time_mod}'),
+            ("en", f'heatstroke "Chennai" {time_mod}'),
+            ("en", f'sunstroke "Chennai" {time_mod}'),
+            ("en", f'heatstroke ("Madurai" OR "Coimbatore" OR "Vellore" OR "Salem" OR "Trichy") {time_mod}'),
+            ("en", f'heatwave death "Tamil Nadu" {time_mod}'),
+            ("en", f'dehydration hospital "Tamil Nadu" {time_mod}'),
+            ("ta", f'"வெயில் பலி" தமிழ்நாடு {time_mod}'),
+            ("ta", f'"சூரிய தாக்கம்" தமிழ்நாடு {time_mod}'),
+            ("ta", f'"வெயில் தாக்கம்" சென்னை {time_mod}'),
+            ("ta", f'"வெப்ப அலை" தமிழ்நாடு {time_mod}'),
         ]
+
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
         ("en", f'heatstroke {selected_district} {time_mod}'),
@@ -350,7 +361,7 @@ def fetch_and_extract_hri(
         # Right after checking TN_PLACE_TO_DISTRICT and TAMIL_PLACE_TO_DISTRICT:
         if not matched_districts:
             if scope == "Statewide (All 38 TN Districts)" and ("tamil nadu" in text_lower or "தமிழ்நாடு" in text_raw):
-                matched_districts.append(("Statewide (TN)", "Tamil Nadu"))
+                matched_districts.append(("Tamil Nadu (Statewide)", "Tamil Nadu"))
             else:
                 continue
 
