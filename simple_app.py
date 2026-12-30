@@ -227,7 +227,8 @@ HEAT_TRIGGERS = [
 
 NON_TN_AND_ACCIDENT_BLOCKLIST = [
     "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
-    "eye protection", "eyes need protection", "why your eyes",
+    "eye protection", "eyes need protection", "why your eyes", "commute stress",
+    "ncrb", "across india", "across the country", "centre tells states",
     "maharashtra", "mumbai", "pune", "nagpur", "delhi", "ncr", "noida", "gurugram",
     "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
     "odisha", "bhubaneswar", "bihar", "patna", "madhya pradesh", "bhopal",
@@ -273,20 +274,25 @@ def build_rss_queries(
 
     if scope == "Statewide (All 38 TN Districts)":
         return [
-            ("en", f'("sunstroke" OR "heatstroke" OR "heat stroke") "Tamil Nadu" {time_mod}'),
-            ("en", f'("scorching heat" OR "heatwave") ("died" OR "dies" OR "faints" OR "collapse" OR "hospital") "Tamil Nadu" {time_mod}'),
-            ("en", f'("sunstroke" OR "heatstroke" OR "scorching heat") ("Chennai" OR "Madurai" OR "Vellore" OR "Coimbatore") {time_mod}'),
-            ("en", f'("dehydration" OR "heat exhaustion") ("hospital" OR "admitted" OR "cases") "Tamil Nadu" {time_mod}'),
-            ("ta", f'"வெயில்" ("பலி" OR "உயிரிழப்பு" OR "மரணம்") {time_mod}'),
-            ("ta", f'"வெயில்" ("மயங்கி" OR "மருத்துவமனை" OR "சிகிச்சை") {time_mod}'),
-            ("ta", f'"சூரிய தாக்கம்" OR "வெப்ப அலை" தமிழ்நாடு {time_mod}'),
+            ("en", f'sunstroke "Tamil Nadu" {time_mod}'),
+            ("en", f'heatstroke "Tamil Nadu" {time_mod}'),
+            ("en", f'heatstroke "Chennai" {time_mod}'),
+            ("en", f'heatwave death "Tamil Nadu" {time_mod}'),
+            ("en", f'dehydration hospital "Tamil Nadu" {time_mod}'),
+            ("ta", f'வெயில் பலி {time_mod}'),
+            ("ta", f'சூரிய தாக்கம் {time_mod}'),
+            ("ta", f'வெயில் மயக்கம் மருத்துவமனை {time_mod}'),
+            ("ta", f'வெப்ப அலை உயிரிழப்பு {time_mod}'),
         ]
     ta_dist = DISTRICT_TAMIL_NAMES.get(selected_district, selected_district)
     return [
-        ("en", f'("sunstroke" OR "heatstroke" OR "heatwave" OR "scorching heat") "{selected_district}" {time_mod}'),
-        ("ta", f'"வெயில்" "{ta_dist}" {time_mod}'),
-        ("ta", f'"வெப்ப" "{ta_dist}" {time_mod}'),
+        ("en", f'heatstroke "{selected_district}" {time_mod}'),
+        ("en", f'sunstroke "{selected_district}" {time_mod}'),
+        ("en", f'heatwave "{selected_district}" {time_mod}'),
+        ("ta", f'வெயில் {ta_dist} {time_mod}'),
+        ("ta", f'வெப்ப {ta_dist} {time_mod}'),
     ]
+
 
 def fetch_and_extract_hri(
     scope: str,
