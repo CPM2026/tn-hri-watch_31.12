@@ -208,6 +208,16 @@ IMPACT_TRIGGERS = [
     "admitted", "faint", "collapse", "unconscious", "ill", "case", "cases", "victim"
 ]
 
+# Add right below IMPACT_TRIGGERS in Part 2 of app.py:
+DIRECT_TAMIL_FEEDS = {
+    "Daily Thanthi (தினத்தந்தி)": ("ta", "https://www.dailythanthi.com/feed"),
+    "Oneindia Tamil (ஒன்இந்தியா)": ("ta", "https://oneindia.com"),
+    "The Hindu - Tamil Nadu": ("en", "https://thehindu.com"),
+}
+
+# Add inside build_rss_queries() to also target Dinamalar, Dinakaran & Hindu Tamil Thisai directly:
+REGIONAL_SITES_FILTER = "(site:dinamalar.com OR site:dinakaran.com OR site:hindutamil.in OR site:dailythanthi.com OR site:dinamani.com)"
+
 def build_rss_queries(
     scope: str,
     selected_district: str,
@@ -385,6 +395,25 @@ def fetch_and_extract_hri(
                         stack.append(nxt)
 
     return records
+
+    # Fetch Direct Regional Newspaper XML Feeds (for live/recent 7-day windows)
+    if end_date >= date.today() - timedelta(days=7):
+        for outlet_name, (feed_lang, direct_url) in DIRECT_TAMIL_FEEDS.items():
+            feed = feedparser.parse(direct_url)
+            for entry in feed.entries[:25]:
+                if entry.link in seen_urls:
+                    continue
+                seen_urls.add(entry.link)
+                title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
+                desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
+                raw_articles.append({
+                    "lang": feed_lang,
+                    "published": entry.get("published", ""),
+                    "source": outlet_name,
+                    "url": entry.link,
+                    "original_text": f"{title}. {desc}".strip(),
+                })
+
 
 # ==============================================================================
 # 4. STREAMLIT UI: 3-YEAR CALENDAR, DISTRICT RSS & NPCCHH DASHBOARD
