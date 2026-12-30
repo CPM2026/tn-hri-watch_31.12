@@ -400,6 +400,10 @@ def fetch_and_extract_hri(
     if end_date >= date.today() - timedelta(days=7):
         for outlet_name, (feed_lang, direct_url) in DIRECT_TAMIL_FEEDS.items():
             feed = feedparser.parse(direct_url)
+            try:
+                feed = feedparser.parse(rss_url)
+            except Exception:
+                continue
             for entry in feed.entries[:25]:
                 if entry.link in seen_urls:
                     continue
