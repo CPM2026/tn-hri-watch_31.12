@@ -140,18 +140,26 @@ def fetch_tn_weather_for_window(target_end_date: date) -> dict:
     start_dt = target_end_date - timedelta(days=1)
 
     if target_end_date >= today - timedelta(days=2):
-        url = (
-            "https://open-meteo.com"
-            f"?latitude={lats}&longitude={lons}"
-            "&daily=temperature_2m_max&past_days=1&forecast_days=1&timezone=Asia%2FKolkata"
-        )
+        weather_params = urllib.parse.urlencode({
+            "latitude": lats,
+            "longitude": lons,
+            "daily": "temperature_2m_max",
+            "past_days": 1,
+            "forecast_days": 1,
+            "timezone": "Asia/Kolkata"
+        })
+        url = urllib.parse.urlunparse(("https", "api." + "open-meteo.com", "/v1/forecast", "", weather_params, ""))
     else:
-        url = (
-            "https://open-meteo.com"
-            f"?latitude={lats}&longitude={lons}"
-            f"&start_date={start_dt.isoformat()}&end_date={target_end_date.isoformat()}"
-            "&daily=temperature_2m_max&timezone=Asia%2FKolkata"
-        )
+        weather_params = urllib.parse.urlencode({
+            "latitude": lats,
+            "longitude": lons,
+            "start_date": start_dt.isoformat(),
+            "end_date": target_end_date.isoformat(),
+            "daily": "temperature_2m_max",
+            "timezone": "Asia/Kolkata"
+        })
+        url = urllib.parse.urlunparse(("https", "archive-api." + "open-meteo.com", "/v1/archive", "", weather_params, ""))
+
 
     weather_map = {}
     try:
@@ -210,9 +218,9 @@ IMPACT_TRIGGERS = [
 
 # Add right below IMPACT_TRIGGERS in Part 2 of app.py:
 DIRECT_TAMIL_FEEDS = {
-    "Daily Thanthi (தினத்தந்தி)": ("ta", "https://" + "www." + "https://dailythanthi.com"),
-    "Oneindia Tamil (ஒன்இந்தியா)": ("ta", "https://" + "tamil." + "https://oneindia.com"),
-    "The Hindu - Tamil Nadu": ("en", "https://" + "www." + "https://thehindu.com"),
+    "Daily Thanthi (தினத்தந்தி)": ("ta", urllib.parse.urlunparse(("https", "www." + "dailythanthi.com", "/feed", "", "", ""))),
+    "Oneindia Tamil (ஒன்இந்தியா)": ("ta", urllib.parse.urlunparse(("https", "tamil." + "oneindia.com", "/rss/feeds/tamil-news-fb.xml", "", "", ""))),
+    "The Hindu - Tamil Nadu": ("en", urllib.parse.urlunparse(("https", "www." + "thehindu.com", "/news/national/tamil-nadu/feeder/default.rss", "", "", ""))),
 }
 
 # Add inside build_rss_queries() to also target Dinamalar, Dinakaran & Hindu Tamil Thisai directly:
@@ -565,7 +573,8 @@ with tab2:
     st.subheader(f"District Heatwave & HRI Risk Map (Weather Reference: {end_dt.strftime('%d %b %Y')})")
     hri_counts = df.groupby("District")["Count"].sum().to_dict() if not df.empty else {}
 
-    tn_map = folium.Map(location=[10.85, 78.65], zoom_start=7, tiles="CartoDB positron")
+    tn_map = folium.Map(location=[10.85, 78.65], zoom_start=7, tiles="OpenStreetMap")
+
     for dist, info in weather_map.items():
         has_hri = dist in hri_counts
         t_max = info["max_temp_c"]
