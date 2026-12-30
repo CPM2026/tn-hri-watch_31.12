@@ -103,30 +103,24 @@ CHENNAI_LOCALITIES_TA: Dict[str, str] = {
 }
 
 # ==============================================================================
-# 2. HRI CLINICAL TRIGGERS, BLOCKLIST & DIRECT CHENNAI RSS FEEDS
+# 2. HRI CLINICAL & EVERYDAY TRIGGERS, BLOCKLIST & CHENNAI RSS ENGINE
 # ==============================================================================
 
 HEAT_TRIGGERS = [
-    # Medical & Meteorological
     "heatstroke", "heat stroke", "sunstroke", "sun stroke", "heatwave", "heat wave",
     "heat exhaustion", "heat cramps", "heat rash", "hyperthermia", "dehydration", "dehydrated",
-    # Everyday Chennai Journalism Words
     "heat", "hot", "sun", "sunny", "summer", "scorching", "sweltering", "blistering",
     "sizzling", "mercury", "temperature", "kathiri", "agni natchathiram",
-    # Tamil Everyday & Clinical Words
     "வெயில்", "வெப்ப", "சூரிய", "நீர்ச்சத்து", "அனல்", "கோடை", "கத்திரி", "அக்னி நட்சத்திரம்"
 ]
 
 IMPACT_TRIGGERS = [
-    # Mortality & Emergency
     "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed", "fatality",
     "hospital", "hospitalised", "hospitalized", "admitted", "icu", "emergency", "ambulance", "108",
-    # Everyday Symptoms & Morbidity
     "faint", "fainted", "faints", "collapse", "collapsed", "collapses", "unconscious", "dizzy", "dizziness",
     "ill", "illness", "sick", "fever", "rash", "rashes", "prickly heat", "boils", "fatigue", "exhausted",
     "exhaustion", "cramps", "burn", "sunburn", "skin", "patients", "opd", "cases", "victim", "suffer",
     "suffering", "treatment", "ors", "iv fluid", "saline", "giddiness", "nausea", "vomiting",
-    # Tamil Everyday Symptoms & Emergency Words
     "பலி", "உயிரிழ", "மரணம்", "இறப்பு", "மயங்கி", "மயக்கம்", "சுருண்டு",
     "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "அவதி", "மயக்கமடைந்த",
     "காய்ச்சல்", "வேர்க்குரு", "கொப்புளம்", "சோர்வு", "வாந்தி", "தலைசுற்றல்", "நோயாளிகள்"
@@ -136,8 +130,7 @@ BLOCKLIST = [
     "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
     "food poisoning", "contaminated food", "waterborne", "dengue", "cholera", "malaria",
     "eye protection", "eyes need protection", "why your eyes", "commute stress",
-    "build heatstroke wards", "ac beds set up", "adds beds", "no bus shelters",
-    "shah rukh khan", "bollywood", "actor", "cricket", "ipl", "forecast", "school holiday",
+    "no bus shelters", "shah rukh khan", "bollywood", "actor", "cricket", "ipl",
     "ncrb", "across india", "across the country", "centre tells states", "21 states",
     "maharashtra", "mumbai", "pune", "nagpur", "jalgaon", "delhi", "ncr", "noida", "gurugram",
     "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
@@ -153,7 +146,6 @@ DIRECT_CHENNAI_FEEDS: Dict[str, Tuple[str, str]] = {
 }
 
 def generate_1day_chunks(start_date: date, end_date: date) -> List[Tuple[date, date]]:
-    """Splits the date window into 1-day chunks to bypass Google News's 100-item cap."""
     chunks = []
     curr = start_date
     while curr <= end_date:
@@ -162,7 +154,6 @@ def generate_1day_chunks(start_date: date, end_date: date) -> List[Tuple[date, d
     return chunks
 
 def _fetch_single_rss(lang: str, query_str: str, d_start: date, d_end: date) -> List[dict]:
-    """Worker function to fetch a single Google News RSS feed safely."""
     hl = "ta-IN" if lang == "ta" else "en-IN"
     params = urllib.parse.urlencode({"q": query_str, "hl": hl, "gl": "IN", "ceid": f"IN:{lang}"})
     rss_url = urllib.parse.urlunparse(("https", "news." + "google.com", "/rss/search", "", params, ""))
@@ -192,16 +183,11 @@ def _fetch_single_rss(lang: str, query_str: str, d_start: date, d_end: date) -> 
         pass
     return items
 
-def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
-    """
-    Combines:
-    1. 1-Day Automatic Chunking for Chennai (Parallelized via ThreadPoolExecutor)
-    2. GDELT 2.0 Historical Doc API (Up to 250 English + 250 Tamil articles for Chennai)
-    3. Direct Chennai & Tamil Regional Newspaper XML Feeds
-    """
+def scan_chennai_hri_media(start_date: date, end_date: date, capture_mode: str) -> List[dict]:
     seen_urls = set()
     raw_articles = []
     day_chunks = generate_1day_chunks(start_date, end_date)
+
     # 1. Build 1-Day Chunked Google News Queries for Chennai (Everyday + Clinical Terms)
     tasks = []
     for d_start, d_end in day_chunks:
@@ -228,7 +214,6 @@ def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
         "site:hindutamil.in சென்னை வெயில்",
     ]:
         tasks.append(("ta", ta_q, start_date, end_date))
-
 
     with ThreadPoolExecutor(max_workers=12) as executor:
         futures = [executor.submit(_fetch_single_rss, lang, q, ds, de) for lang, q, ds, de in tasks]
@@ -318,7 +303,13 @@ def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
 
         if any(bad in text_lower for bad in BLOCKLIST):
             continue
-        if not (any(h in text_lower for h in HEAT_TRIGGERS) and any(i in text_lower for i in IMPACT_TRIGGERS)):
+
+        has_heat = any(h in text_lower for h in HEAT_TRIGGERS)
+        has_impact = any(i in text_lower for i in IMPACT_TRIGGERS)
+
+        if not has_heat:
+            continue
+        if capture_mode == "Confirmed Clinical Cases Only" and not has_impact:
             continue
 
         matched_zone = None
@@ -341,22 +332,27 @@ def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
         if not matched_zone:
             continue
 
-        if any(w in text_lower for w in ["stroke", "sunstroke", "sun stroke", "unconscious", "collapse", "died", "death", "dead", "சூரிய தாக்கம்", "மயங்கி", "பலி", "உயிரிழ", "மரணம்"]):
-            hri_type = "Heat Stroke"
-        elif any(w in text_lower for w in ["dehydration", "ors", "iv fluid", "நீர்ச்சத்து"]):
-            hri_type = "Acute Dehydration"
-        elif any(w in text_lower for w in ["cramp", "spasm", "தசைப்பிடிப்பு"]):
-            hri_type = "Heat Cramps"
-        elif any(w in text_lower for w in ["rash", "வேர்க்குரு"]):
-            hri_type = "Heat Rash"
+        if not has_impact:
+            hri_type = "Heatwave Alert / Advisory"
+            outcome = "General Heat News"
+            count = 1
         else:
-            hri_type = "Heat Exhaustion"
+            if any(w in text_lower for w in ["stroke", "sunstroke", "sun stroke", "unconscious", "collapse", "died", "death", "dead", "சூரிய தாக்கம்", "மயங்கி", "பலி", "உயிரிழ", "மரணம்"]):
+                hri_type = "Heat Stroke"
+            elif any(w in text_lower for w in ["dehydration", "ors", "iv fluid", "நீர்ச்சத்து"]):
+                hri_type = "Acute Dehydration"
+            elif any(w in text_lower for w in ["cramp", "spasm", "தசைப்பிடிப்பு"]):
+                hri_type = "Heat Cramps"
+            elif any(w in text_lower for w in ["rash", "வேர்க்குரு"]):
+                hri_type = "Heat Rash"
+            else:
+                hri_type = "Heat Exhaustion"
 
-        outcome = "Suspected Heat Death" if any(w in text_lower for w in ["die", "died", "death", "dead", "succumb", "fatality", "பலி", "உயிரிழ", "மரணம்", "இறப்பு"]) else "HRI Case (Morbidity)"
+            outcome = "Suspected Heat Death" if any(w in text_lower for w in ["die", "died", "death", "dead", "succumb", "fatality", "பலி", "உயிரிழ", "மரணம்", "இறப்பு"]) else "HRI Case (Morbidity)"
 
-        cleaned_num = re.sub(r"\b\d{1,3}(?:\.\d+)?\s*(?:year|yr|years|celsius|fahrenheit|°\s*[cf]|degree[s]?|c|f|வயது|டிகிரி)\b", "", text_lower)
-        cnt_match = re.search(r"\b(\d{1,3})\s*(people|persons|workers|laborers|labourers|cases|deaths|dead|died|patients|men|women|children|students|பேர்|தொழிலாளர்கள்|மாணவர்கள்|உயிரிழப்பு|பலி)\b", cleaned_num)
-        count = int(cnt_match.group(1)) if cnt_match and int(cnt_match.group(1)) < 500 else 1
+            cleaned_num = re.sub(r"\b\d{1,3}(?:\.\d+)?\s*(?:year|yr|years|celsius|fahrenheit|°\s*[cf]|degree[s]?|c|f|வயது|டிகிரி)\b", "", text_lower)
+            cnt_match = re.search(r"\b(\d{1,3})\s*(people|persons|workers|laborers|labourers|cases|deaths|dead|died|patients|men|women|children|students|பேர்|தொழிலாளர்கள்|மாணவர்கள்|உயிரிழப்பு|பலி)\b", cleaned_num)
+            count = int(cnt_match.group(1)) if cnt_match and int(cnt_match.group(1)) < 500 else 1
 
         records.append({
             "Sort_DT": art["pub_dt"],
@@ -398,99 +394,3 @@ def scan_chennai_hri_media(start_date: date, end_date: date) -> List[dict]:
                         stack.append(nxt)
 
     return records
-
-# ==============================================================================
-# 3. STREAMLIT UI — CHENNAI HRI MEDIA SCANNER
-# ==============================================================================
-
-st.title("🌡️ Chennai Heat-Related Illness (HRI) Media Scanner")
-st.caption("Greater Chennai Corporation (GCC) Zone, Suburb & Hospital Bilingual Surveillance (Tamil + English)")
-
-today = date.today()
-three_years_ago = today - timedelta(days=3 * 365)
-
-with st.sidebar:
-    st.header("🔍 Chennai Surveillance Window")
-    preset = st.selectbox(
-        "Quick Presets",
-        [
-            "Custom Date Range",
-            "Last 14 Days (Live)",
-            "Summer 2026 (Mar 1 – Jun 30, 2026)",
-            "Summer 2025 (Mar 1 – Jun 30, 2025)",
-            "Summer 2024 (Mar 1 – Jun 30, 2024)",
-        ]
-    )
-
-    if preset == "Last 14 Days (Live)":
-        def_start, def_end = today - timedelta(days=14), today
-    elif preset == "Summer 2026 (Mar 1 – Jun 30, 2026)":
-        def_start, def_end = date(2026, 3, 1), min(date(2026, 6, 30), today)
-    elif preset == "Summer 2025 (Mar 1 – Jun 30, 2025)":
-        def_start, def_end = date(2025, 3, 1), date(2025, 6, 30)
-    elif preset == "Summer 2024 (Mar 1 – Jun 30, 2024)":
-        def_start, def_end = date(2024, 3, 1), date(2024, 6, 30)
-    else:
-        def_start, def_end = today - timedelta(days=30), today
-
-    date_range = st.date_input(
-        "Select Date Window (Up to 3 Years Back)",
-        value=(def_start, def_end),
-        min_value=three_years_ago,
-        max_value=today,
-    )
-    start_dt, end_dt = date_range if isinstance(date_range, tuple) and len(date_range) == 2 else (date_range, date_range)
-
-    if (end_dt - start_dt).days > 45:
-        st.warning("⚠️ For windows > 45 days, 1-day RSS chunking may take longer; GDELT historical archive will cover the full range.")
-
-    if st.button("🚀 Scan Chennai HRI Media", type="primary", use_container_width=True):
-        with st.spinner(f"Scanning Chennai Tamil & English media ({start_dt} to {end_dt})..."):
-            st.session_state["chennai_hri"] = scan_chennai_hri_media(start_dt, end_dt)
-
-news_list = st.session_state.get("chennai_hri", [])
-df = pd.DataFrame(news_list) if news_list else pd.DataFrame()
-
-if "raw_scanned" in st.session_state:
-    st.caption(f"Scanned **{st.session_state['raw_scanned']}** unique Chennai articles across 1-Day RSS Chunks, GDELT Archive & Direct Portals (`{start_dt}` to `{end_dt}`).")
-
-ta_count = int((df["Language"] == "Tamil").sum()) if not df.empty else 0
-en_count = int((df["Language"] == "English").sum()) if not df.empty else 0
-
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Unique Chennai HRI Events", df["Cluster_ID"].nunique() if not df.empty else 0)
-c2.metric("HRI Morbidity (Cases)", int(df[df["Outcome"] == "HRI Case (Morbidity)"]["Count"].sum()) if not df.empty else 0)
-c3.metric("Suspected Heat Deaths", int(df[df["Outcome"] == "Suspected Heat Death"]["Count"].sum()) if not df.empty else 0)
-c4.metric("Heat Stroke Cases", int(df[df["HRI_Category"] == "Heat Stroke"]["Count"].sum()) if not df.empty else 0)
-c5.metric("Language Split", f"{ta_count} TA / {en_count} EN")
-
-if not df.empty:
-    ch1, ch2, ch3 = st.columns(3)
-    with ch1:
-        st.markdown("**By HRI Condition**")
-        st.bar_chart(df.groupby("HRI_Category")["Count"].sum())
-    with ch2:
-        st.markdown("**By Chennai Zone / Suburb**")
-        st.bar_chart(df.groupby("Chennai_Zone")["Count"].sum().sort_values(ascending=False))
-    with ch3:
-        st.markdown("**By News Source**")
-        st.bar_chart(df["Source"].value_counts())
-
-    cols = ["Date", "Cluster_ID", "Chennai_Zone", "HRI_Category", "Outcome", "Count", "Language", "Source", "Headline", "URL"]
-    edited_df = st.data_editor(
-        df[cols],
-        use_container_width=True,
-        column_config={
-            "Headline": st.column_config.TextColumn("Article Headline", width="large"),
-            "URL": st.column_config.LinkColumn("Article Link", display_text="Open Link ↗"),
-        },
-        num_rows="dynamic"
-    )
-    st.download_button(
-        "📥 Export Chennai HRI Media Report (CSV)",
-        data=edited_df.to_csv(index=False).encode("utf-8"),
-        file_name=f"chennai_hri_media_{start_dt}_{end_dt}.csv",
-        mime="text/csv"
-    )
-else:
-    st.info("Select a **Date Window** in the sidebar and click **Scan Chennai HRI Media**.")
