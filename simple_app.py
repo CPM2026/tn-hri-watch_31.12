@@ -1,396 +1,253 @@
-import re
+import os
+import glob
+import time
+import random
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta
-from typing import Dict, List, Tuple
-
+from datetime import datetime, timedelta
+import requests
 import feedparser
 import pandas as pd
-import requests
 import streamlit as st
-from bs4 import BeautifulSoup
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 
-# ==============================================================================
-# 1. PAGE CONFIG & CHENNAI NEIGHBORHOOD / HOSPITAL DICTIONARIES
-# ==============================================================================
+st.set_page_config(page_title="TN Heat-Illness Day & District Scanner", layout="wide")
+os.makedirs("data", exist_ok=True)
 
-st.set_page_config(
-    page_title="Chennai HRI Media Scanner",
-    page_icon="🌡️",
-    layout="wide"
-)
-
-CHENNAI_LOCALITIES_EN: Dict[str, str] = {
-    "chennai": "Chennai (General)",
-    "madras": "Chennai (General)",
-    "adyar": "Adyar (South Chennai)",
-    "anna nagar": "Anna Nagar (Central Chennai)",
-    "t nagar": "T. Nagar (Central Chennai)",
-    "thyagaraya nagar": "T. Nagar (Central Chennai)",
-    "tambaram": "Tambaram (South Suburb)",
-    "ambattur": "Ambattur (West Chennai)",
-    "avadi": "Avadi (West Suburb)",
-    "ayappakkam": "Ayappakkam (West Chennai)",
-    "guindy": "Guindy (South Chennai)",
-    "velachery": "Velachery (South Chennai)",
-    "royapuram": "Royapuram (North Chennai)",
-    "tondiarpet": "Tondiarpet (North Chennai)",
-    "thiruvottiyur": "Thiruvottiyur (North Chennai)",
-    "perambur": "Perambur (North Chennai)",
-    "madhavaram": "Madhavaram (North Chennai)",
-    "manali": "Manali (North Chennai)",
-    "mylapore": "Mylapore (Central Chennai)",
-    "triplicane": "Triplicane (Central Chennai)",
-    "egmore": "Egmore (Central Chennai)",
-    "kilpauk": "Kilpauk / KMC Hospital (Central)",
-    "kodambakkam": "Kodambakkam (Central Chennai)",
-    "vadapalani": "Vadapalani (Central Chennai)",
-    "porur": "Porur (West Chennai)",
-    "poonamallee": "Poonamallee (West Suburb)",
-    "valasaravakkam": "Valasaravakkam (West Chennai)",
-    "alandur": "Alandur (South Chennai)",
-    "sholinganallur": "Sholinganallur (OMR / South)",
-    "omr": "OMR Corridor (South Chennai)",
-    "ecr": "ECR Corridor (South Chennai)",
-    "chromepet": "Chromepet / GH (South Suburb)",
-    "pallavaram": "Pallavaram (South Suburb)",
-    "medavakkam": "Medavakkam (South Suburb)",
-    "perungudi": "Perungudi (South Chennai)",
-    "thiruvanmiyur": "Thiruvanmiyur (South Chennai)",
-    "marina": "Marina / Triplicane (Central)",
-    "stanley": "Royapuram / Stanley GH (North)",
-    "rajiv gandhi": "Park Town / RGGGH (Central)",
-    "omandurar": "Triplicane / Omandurar GH (Central)",
-    "royapettah": "Royapettah / GH (Central)",
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
 
-CHENNAI_LOCALITIES_TA: Dict[str, str] = {
-    "சென்னை": "Chennai (General)",
-    "அடையாறு": "Adyar (South Chennai)",
-    "அண்ணா நகர்": "Anna Nagar (Central Chennai)",
-    "தி.நகர்": "T. Nagar (Central Chennai)",
-    "தாம்பரம்": "Tambaram (South Suburb)",
-    "அம்பத்தூர்": "Ambattur (West Chennai)",
-    "ஆவடி": "Avadi (West Suburb)",
-    "அயப்பாக்கம்": "Ayappakkam (West Chennai)",
-    "கிண்டி": "Guindy (South Chennai)",
-    "வேளச்சேரி": "Velachery (South Chennai)",
-    "ராயபுரம்": "Royapuram (North Chennai)",
-    "தண்டையார்பேட்டை": "Tondiarpet (North Chennai)",
-    "திருவொற்றியூர்": "Thiruvottiyur (North Chennai)",
-    "பெரம்பூர்": "Perambur (North Chennai)",
-    "மாதவரம்": "Madhavaram (North Chennai)",
-    "மணலி": "Manali (North Chennai)",
-    "மயிலாப்பூர்": "Mylapore (Central Chennai)",
-    "திருவல்லிக்கேணி": "Triplicane (Central Chennai)",
-    "எழும்பூர்": "Egmore (Central Chennai)",
-    "கீழ்ப்பாக்கம்": "Kilpauk / KMC Hospital (Central)",
-    "கோடம்பாக்கம்": "Kodambakkam (Central Chennai)",
-    "வடபழனி": "Vadapalani (Central Chennai)",
-    "போரூர்": "Porur (West Chennai)",
-    "பூந்தமல்லி": "Poonamallee (West Suburb)",
-    "ஆலந்தூர்": "Alandur (South Chennai)",
-    "சோழிங்கநல்லூர்": "Sholinganallur (OMR / South)",
-    "குரோம்பேட்டை": "Chromepet / GH (South Suburb)",
-    "பல்லாவரம்": "Pallavaram (South Suburb)",
-    "திருவான்மியூர்": "Thiruvanmiyur (South Chennai)",
-    "மெரினா": "Marina / Triplicane (Central)",
-    "ஸ்டான்லி": "Royapuram / Stanley GH (North)",
-    "ஓமந்தூரார்": "Triplicane / Omandurar GH (Central)",
-    "ராயப்பேட்டை": "Royapettah / GH (Central)",
+TN_DISTRICTS = {
+    "Ariyalur": ["ariyalur", "அரியலூர்"],
+    "Chengalpattu": ["chengalpattu", "chengalpet", "செங்கல்பட்டு"],
+    "Chennai": ["chennai", "madras", "சென்னை"],
+    "Coimbatore": ["coimbatore", "kovai", "கோவை", "கோயம்புத்தூர்"],
+    "Cuddalore": ["cuddalore", "கடலூர்"],
+    "Dharmapuri": ["dharmapuri", "தர்மபுரி"],
+    "Dindigul": ["dindigul", "திண்டுக்கல்"],
+    "Erode": ["erode", "ஈரோடு"],
+    "Kallakurichi": ["kallakurichi", "கள்ளக்குறிச்சி"],
+    "Kancheepuram": ["kancheepuram", "kanchipuram", "காஞ்சிபுரம்"],
+    "Kanniyakumari": ["kanniyakumari", "kanyakumari", "nagercoil", "கன்னியாகுமரி", "நாகர்கோவில்"],
+    "Karur": ["karur", "கரூர்"],
+    "Krishnagiri": ["krishnagiri", "hosur", "கிருஷ்ணகிரி", "ஓசூர்"],
+    "Madurai": ["madurai", "மதுரை"],
+    "Mayiladuthurai": ["mayiladuthurai", "மயிலாடுதுறை"],
+    "Nagapattinam": ["nagapattinam", "நாகப்பட்டினம்"],
+    "Namakkal": ["namakkal", "நாமக்கல்"],
+    "Nilgiris": ["nilgiris", "ooty", "udhagamandalam", "நீலகிரி", "ஊட்டி"],
+    "Perambalur": ["perambalur", "பெரம்பலூர்"],
+    "Pudukkottai": ["pudukkottai", "புதுக்கோட்டை"],
+    "Ramanathapuram": ["ramanathapuram", "ramnad", "ராமநாதபுரம்"],
+    "Ranipet": ["ranipet", "ராணிப்பேட்டை"],
+    "Salem": ["salem", "சேலம்"],
+    "Sivaganga": ["sivaganga", "sivagangai", "சிவகங்கை"],
+    "Tenkasi": ["tenkasi", "தென்காசி"],
+    "Thanjavur": ["thanjavur", "tanjore", "தஞ்சாவூர்"],
+    "Theni": ["theni", "தேனி"],
+    "Thoothukudi": ["thoothukudi", "tuticorin", "தூத்துக்குடி"],
+    "Tiruchirappalli": ["tiruchirappalli", "trichy", "திருச்சி", "திருச்சிராப்பள்ளி"],
+    "Tirunelveli": ["tirunelveli", "nellai", "திருநெல்வேலி"],
+    "Tirupathur": ["tirupathur", "திருப்பத்தூர்"],
+    "Tiruppur": ["tiruppur", "tirupur", "திருப்பூர்"],
+    "Tiruvallur": ["tiruvallur", "thiruvallur", "திருவள்ளூர்"],
+    "Tiruvannamalai": ["tiruvannamalai", "திருவண்ணாமலை"],
+    "Tiruvarur": ["tiruvarur", "thiruvarur", "திருவாரூர்"],
+    "Vellore": ["vellore", "வேலூர்"],
+    "Viluppuram": ["viluppuram", "villupuram", "விழுப்புரம்"],
+    "Virudhunagar": ["virudhunagar", "sivakasi", "விருதுநகர்", "சிவகாசி"],
 }
 
-# ==============================================================================
-# 2. HRI CLINICAL & EVERYDAY TRIGGERS, BLOCKLIST & CHENNAI RSS ENGINE
-# ==============================================================================
+def extract_districts(text):
+    text_lower = text.lower()
+    matched = [dist for dist, aliases in TN_DISTRICTS.items() if any(a in text_lower for a in aliases)]
+    return ", ".join(matched) if matched else "Statewide / Unspecified"
 
-HEAT_TRIGGERS = [
-    "heatstroke", "heat stroke", "sunstroke", "sun stroke", "heatwave", "heat wave",
-    "heat exhaustion", "heat cramps", "heat rash", "hyperthermia", "dehydration", "dehydrated",
-    "heat", "hot", "sun", "sunny", "summer", "scorching", "sweltering", "blistering",
-    "sizzling", "mercury", "temperature", "kathiri", "agni natchathiram",
-    "வெயில்", "வெப்ப", "சூரிய", "நீர்ச்சத்து", "அனல்", "கோடை", "கத்திரி", "அக்னி நட்சத்திரம்"
-]
+def build_year_windows(year):
+    windows = [(f"{year}-01-01", f"{year}-03-01", "Bi-Monthly")]
 
-IMPACT_TRIGGERS = [
-    "die", "died", "death", "dead", "succumb", "claim", "claimed", "kills", "killed", "fatality",
-    "hospital", "hospitalised", "hospitalized", "admitted", "icu", "emergency", "ambulance", "108",
-    "faint", "fainted", "faints", "collapse", "collapsed", "collapses", "unconscious", "dizzy", "dizziness",
-    "ill", "illness", "sick", "fever", "rash", "rashes", "prickly heat", "boils", "fatigue", "exhausted",
-    "exhaustion", "cramps", "burn", "sunburn", "skin", "patients", "opd", "cases", "victim", "suffer",
-    "suffering", "treatment", "ors", "iv fluid", "saline", "giddiness", "nausea", "vomiting",
-    "பலி", "உயிரிழ", "மரணம்", "இறப்பு", "மயங்கி", "மயக்கம்", "சுருண்டு",
-    "மருத்துவமனை", "சிகிச்சை", "பாதிப்பு", "அனுமதி", "அவதி", "மயக்கமடைந்த",
-    "காய்ச்சல்", "வேர்க்குரு", "கொப்புளம்", "சோர்வு", "வாந்தி", "தலைசுற்றல்", "நோயாளிகள்"
-]
+    cur, end_mar = datetime(year, 3, 1), datetime(year, 4, 1)
+    while cur < end_mar:
+        nxt = min(cur + timedelta(days=7), end_mar)
+        windows.append((cur.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"), "Weekly"))
+        cur = nxt
 
-BLOCKLIST = [
-    "bike collision", "road accident", "car crash", "drowned", "suicide", "murder",
-    "food poisoning", "contaminated food", "waterborne", "dengue", "cholera", "malaria",
-    "eye protection", "eyes need protection", "why your eyes", "commute stress",
-    "no bus shelters", "shah rukh khan", "bollywood", "actor", "cricket", "ipl",
-    "ncrb", "across india", "across the country", "centre tells states", "21 states",
-    "maharashtra", "mumbai", "pune", "nagpur", "jalgaon", "delhi", "ncr", "noida", "gurugram",
-    "uttar pradesh", "lucknow", "rajasthan", "jaipur", "gujarat", "ahmedabad",
-    "odisha", "bhubaneswar", "sundargarh", "bihar", "patna", "madhya pradesh", "bhopal",
-    "telangana", "hyderabad", "andhra pradesh", "karnataka", "bengaluru", "kerala"
-]
+    cur, end_may = datetime(year, 4, 1), datetime(year, 6, 1)
+    while cur < end_may:
+        nxt = cur + timedelta(days=1)
+        windows.append((cur.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"), "Daily"))
+        cur = nxt
 
-DIRECT_CHENNAI_FEEDS: Dict[str, Tuple[str, str]] = {
-    "Daily Thanthi (தினத்தந்தி)": ("ta", urllib.parse.urlunparse(("https", "www." + "dailythanthi.com", "/feed", "", "", ""))),
-    "Oneindia Tamil (ஒன்இந்தியா தமிழ்)": ("ta", urllib.parse.urlunparse(("https", "tamil." + "oneindia.com", "/rss/feeds/tamil-news-fb.xml", "", "", ""))),
-    "The Hindu - Chennai": ("en", urllib.parse.urlunparse(("https", "www." + "thehindu.com", "/news/cities/chennai/feeder/default.rss", "", "", ""))),
-    "New Indian Express - Chennai": ("en", urllib.parse.urlunparse(("https", "www." + "newindianexpress.com", "/cities/chennai/rssfeed/", "", "", ""))),
-}
+    cur, end_jul = datetime(year, 6, 1), datetime(year, 8, 1)
+    while cur < end_jul:
+        nxt = min(cur + timedelta(days=7), end_jul)
+        windows.append((cur.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"), "Weekly"))
+        cur = nxt
 
-def generate_1day_chunks(start_date: date, end_date: date) -> List[Tuple[date, date]]:
-    chunks = []
-    curr = start_date
-    while curr <= end_date:
-        chunks.append((curr, curr))
-        curr += timedelta(days=1)
-    return chunks
+    windows.append((f"{year}-08-01", f"{year}-10-01", "Bi-Monthly"))
+    windows.append((f"{year}-10-01", f"{year}-12-01", "Bi-Monthly"))
+    windows.append((f"{year}-12-01", f"{year + 1}-01-01", "Bi-Monthly"))
+    return windows
 
-def _fetch_single_rss(lang: str, query_str: str, d_start: date, d_end: date) -> List[dict]:
-    hl = "ta-IN" if lang == "ta" else "en-IN"
-    params = urllib.parse.urlencode({"q": query_str, "hl": hl, "gl": "IN", "ceid": f"IN:{lang}"})
-    rss_url = urllib.parse.urlunparse(("https", "news." + "google.com", "/rss/search", "", params, ""))
-    items = []
+def fetch_window(start_d, end_d, tier, lang="en"):
+    if lang == "en":
+        base_q = '(heatstroke OR "heat stroke" OR sunstroke OR "heat exhaustion" OR "heat-related" OR "ex-gratia") "Tamil Nadu"'
+        params = "hl=en-IN&gl=IN&ceid=IN:en"
+    else:
+        base_q = '(வெப்பவாதம் OR "வெப்ப வாதம்" OR "வெயில் தாக்கி" OR "வெயிலுக்கு பலி" OR "வெப்ப அலை") தமிழ்நாடு'
+        params = "hl=ta&gl=IN&ceid=IN:ta"
+
+    full_q = f"{base_q} after:{start_d} before:{end_d}"
+    url = f"https://google.com{urllib.parse.quote(full_q)}&{params}"
+
+    rows = []
     try:
-        feed = feedparser.parse(rss_url)
-        for entry in feed.entries:
-            link = entry.get("link", "")
-            if not link:
-                continue
-            pub_struct = entry.get("published_parsed")
-            pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.min
-            if pub_struct and not (d_start <= pub_dt.date() <= d_end):
-                continue
-            title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
-            desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
-            items.append({
-                "lang": lang,
-                "pub_dt": pub_dt,
-                "published": pub_dt.strftime("%Y-%m-%d") if pub_struct else d_start.isoformat(),
-                "source": entry.get("source", {}).get("title", "News Portal"),
-                "url": link,
-                "title": title,
-                "text": f"{title}. {desc}".strip(),
-            })
+        resp = requests.get(url, headers=HEADERS, timeout=15)
+        if resp.status_code == 429:
+            time.sleep(45)
+            resp = requests.get(url, headers=HEADERS, timeout=15)
+
+        if resp.status_code == 200:
+            parsed = feedparser.parse(resp.content)
+            for entry in parsed.entries:
+                title = entry.get("title", "").strip()
+                pub = entry.get("published_parsed")
+                day_str = time.strftime("%Y-%m-%d", pub) if pub else start_d
+                rows.append({
+                    "date": day_str,
+                    "tier": tier,
+                    "district": extract_districts(title),
+                    "language": "English" if lang == "en" else "Tamil",
+                    "source": entry.get("source", {}).get("title", "Google News"),
+                    "title": title,
+                    "link": entry.get("link", "").strip(),
+                })
     except Exception:
         pass
-    return items
+    return rows
 
-def scan_chennai_hri_media(start_date: date, end_date: date, capture_mode: str) -> List[dict]:
-    seen_urls = set()
-    raw_articles = []
-    day_chunks = generate_1day_chunks(start_date, end_date)
+def build_and_save_year(year, events_list):
+    raw_file = f"data/tn_heat_news_{year}.csv"
+    matrix_file = f"data/tn_daily_district_matrix_{year}.csv"
 
-    # 1. Build 1-Day Chunked Google News Queries for Chennai (Everyday + Clinical Terms)
-    tasks = []
-    for d_start, d_end in day_chunks:
-        next_day = (d_end + timedelta(days=1)).isoformat()
-        date_mod = f"after:{d_start.isoformat()} before:{next_day}"
-        q1 = f'(heatstroke OR sunstroke OR dehydration OR "heat exhaustion") Chennai {date_mod}'
-        q2 = f'(heat OR sun OR summer OR kathiri) (hospital OR patients OR faint OR collapse OR died) Chennai {date_mod}'
-        q3 = f'(heat OR summer) (fever OR rash OR illness OR OPD OR "Stanley" OR "RGGGH") Chennai {date_mod}'
-        tasks.append(("en", q1, d_start, d_end))
-        tasks.append(("en", q2, d_start, d_end))
-        tasks.append(("en", q3, d_start, d_end))
+    final_df = (
+        pd.DataFrame(events_list)
+        .drop_duplicates(subset=["title"])
+        .sort_values("date", ascending=False)
+        if events_list else pd.DataFrame(columns=["date", "tier", "district", "language", "source", "title", "link"])
+    )
+    final_df.to_csv(raw_file, index=False, encoding="utf-8-sig")
 
-    # Broad Tamil Chennai Queries (No `after:` operator so Google returns full Tamil results; date-filtered in Python)
-    for ta_q in [
-        "வெயில் சென்னை",
-        "வெயில் மயக்கம் சென்னை",
-        "வெயில் மருத்துவமனை சென்னை",
-        "வெயில் பலி சென்னை",
-        "கத்திரி வெயில் சென்னை",
-        "கோடை வெயில் பாதிப்பு சென்னை",
-        "site:dailythanthi.com சென்னை வெயில்",
-        "site:dinamalar.com சென்னை வெயில்",
-        "site:dinakaran.com சென்னை வெயில்",
-        "site:hindutamil.in சென்னை வெயில்",
-    ]:
-        tasks.append(("ta", ta_q, start_date, end_date))
+    if final_df.empty:
+        daily_counts = pd.DataFrame(columns=["date", "district", "article_count", "headlines", "links"])
+    else:
+        exploded = final_df.copy()
+        exploded["district"] = exploded["district"].str.split(", ")
+        exploded = exploded.explode("district")
+        daily_counts = (
+            exploded.groupby(["date", "district"])
+            .agg(
+                article_count=("title", "count"),
+                headlines=("title", " | ".join),
+                links=("link", " | ".join),
+            )
+            .reset_index()
+        )
 
-    with ThreadPoolExecutor(max_workers=12) as executor:
-        futures = [executor.submit(_fetch_single_rss, lang, q, ds, de) for lang, q, ds, de in tasks]
-        for future in as_completed(futures):
-            for item in future.result():
-                if item["url"] not in seen_urls:
-                    seen_urls.add(item["url"])
-                    raw_articles.append(item)
+    all_dates = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D").strftime("%Y-%m-%d")
+    all_districts = list(TN_DISTRICTS.keys()) + ["Statewide / Unspecified"]
 
-    # 2. GDELT 2.0 Historical Doc API — Chennai English & Tamil (Up to 250 records each)
-    gdelt_queries = [
-        ("en", '(heatstroke OR sunstroke OR dehydration OR "heat wave" OR "heat exhaustion" OR "scorching heat") (Chennai OR Tambaram OR Ambattur OR Avadi OR Adyar)'),
-        ("ta", 'sourcelang:tamil "சென்னை" (வெயில் OR வெப்ப OR "சூரிய தாக்கம்" OR நீர்ச்சத்து OR பலி)'),
-    ]
-    for g_lang, g_q in gdelt_queries:
-        g_params = urllib.parse.urlencode({
-            "query": g_q,
-            "mode": "ArtList",
-            "maxrecords": 250,
-            "format": "json",
-            "startdatetime": start_date.strftime("%Y%m%d000000"),
-            "enddatetime": end_date.strftime("%Y%m%d235959"),
-        })
-        g_url = urllib.parse.urlunparse(("https", "api." + "gdeltproject.org", "/api/v2/doc/doc", "", g_params, ""))
-        try:
-            resp = requests.get(g_url, timeout=15)
-            if resp.status_code == 200:
-                for art in resp.json().get("articles", []):
-                    link = art.get("url", "")
-                    if not link or link in seen_urls:
-                        continue
-                    seen_urls.add(link)
-                    title = art.get("title", "")
-                    seen_dt_str = art.get("seendate", "")
-                    pub_dt = datetime.strptime(seen_dt_str[:8], "%Y%m%d") if len(seen_dt_str) >= 8 else datetime.min
-                    raw_articles.append({
-                        "lang": g_lang,
-                        "pub_dt": pub_dt,
-                        "published": pub_dt.strftime("%Y-%m-%d") if pub_dt != datetime.min else "",
-                        "source": art.get("domain", "GDELT Archive"),
-                        "url": link,
-                        "title": title,
-                        "text": title,
-                    })
-        except Exception:
-            continue
+    grid = pd.MultiIndex.from_product([all_dates, all_districts], names=["date", "district"]).to_frame(index=False)
+    matrix = grid.merge(daily_counts, on=["date", "district"], how="left")
+    matrix["article_count"] = matrix["article_count"].fillna(0).astype(int)
+    matrix["headlines"] = matrix["headlines"].fillna("")
+    matrix["links"] = matrix["links"].fillna("")
+    matrix.to_csv(matrix_file, index=False, encoding="utf-8-sig")
 
-    # 3. Direct Chennai & Tamil Newspaper XML Feeds
-    if end_date >= date.today() - timedelta(days=7):
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-        for portal_name, (feed_lang, direct_url) in DIRECT_CHENNAI_FEEDS.items():
-            try:
-                resp = requests.get(direct_url, headers=headers, timeout=8)
-                if resp.status_code != 200:
-                    continue
-                direct_feed = feedparser.parse(resp.content)
-                for entry in direct_feed.entries:
-                    link = entry.get("link", "")
-                    if not link or link in seen_urls:
-                        continue
-                    pub_struct = entry.get("published_parsed") or entry.get("updated_parsed")
-                    pub_dt = datetime(*pub_struct[:6]) if pub_struct else datetime.now()
-                    if pub_struct and not (start_date <= pub_dt.date() <= end_date):
-                        continue
-                    seen_urls.add(link)
-                    title = BeautifulSoup(entry.get("title", ""), "html.parser").get_text(" ", strip=True)
-                    desc = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)
-                    raw_articles.append({
-                        "lang": feed_lang,
-                        "pub_dt": pub_dt,
-                        "published": pub_dt.strftime("%Y-%m-%d"),
-                        "source": portal_name,
-                        "url": link,
-                        "title": title,
-                        "text": f"{title}. {desc}".strip(),
-                    })
-            except Exception:
-                continue
+def run_interactive_backfill(year):
+    windows = build_year_windows(year)
+    all_events = []
+    progress_bar = st.progress(0, text=f"Starting {year} tiered scan (0/{len(windows)})...")
 
+    for idx, (start_d, end_d, tier) in enumerate(windows, 1):
+        for lang in ["en", "ta"]:
+            all_events.extend(fetch_window(start_d, end_d, tier, lang))
+            time.sleep(random.uniform(2.5, 4.0))
 
-    st.session_state["raw_scanned"] = len(raw_articles)
-    records = []
+        progress_bar.progress(
+            idx / len(windows),
+            text=f"Scanning {year}: {start_d} ({tier}) — {len(all_events)} raw hits collected"
+        )
 
-    for art in raw_articles:
-        text_raw = art["text"]
-        text_lower = text_raw.lower()
+        # Checkpoint save every 15 windows
+        if idx % 15 == 0:
+            build_and_save_year(year, all_events)
 
-        if any(bad in text_lower for bad in BLOCKLIST):
-            continue
+    build_and_save_year(year, all_events)
+    progress_bar.empty()
+    unique_count = len(pd.DataFrame(all_events).drop_duplicates(subset=["title"])) if all_events else 0
+    st.success(f"Completed {year} scan! Saved {unique_count} unique articles.")
 
-        has_heat = any(h in text_lower for h in HEAT_TRIGGERS)
-        has_impact = any(i in text_lower for i in IMPACT_TRIGGERS)
+# --- UI LAYOUT ---
+st.title("Tamil Nadu Heat-Related Illness Scanner (Day-Wise & District-Wise)")
 
-        if not has_heat:
-            continue
-        if capture_mode == "Confirmed Clinical Cases Only" and not has_impact:
-            continue
+with st.sidebar:
+    st.header("1. Fetch / Update Data")
+    fetch_year = st.selectbox("Year to Scan", [2026, 2025, 2024, 2023, 2022])
+    if st.button(f"Run 1-Year Tiered Scan ({fetch_year})", type="primary"):
+        run_interactive_backfill(fetch_year)
 
-        matched_zone = None
-        for loc_en in sorted(CHENNAI_LOCALITIES_EN.keys(), key=len, reverse=True):
-            if re.search(rf"\b{re.escape(loc_en)}\b", text_lower):
-                zone_label = CHENNAI_LOCALITIES_EN[loc_en]
-                if zone_label != "Chennai (General)":
-                    matched_zone = zone_label
-                    break
-                matched_zone = zone_label
+    st.divider()
+    st.header("2. Filter Saved Data")
 
-        if not matched_zone or matched_zone == "Chennai (General)":
-            for loc_ta, zone_label in CHENNAI_LOCALITIES_TA.items():
-                if loc_ta in text_raw:
-                    if zone_label != "Chennai (General)":
-                        matched_zone = zone_label
-                        break
-                    matched_zone = zone_label
+event_files = sorted(glob.glob("data/tn_heat_news_*.csv"))
+matrix_files = sorted(glob.glob("data/tn_daily_district_matrix_*.csv"))
 
-        if not matched_zone:
-            continue
+if not matrix_files:
+    st.info("No data saved yet. Select **2026** in the sidebar and click **Run 1-Year Tiered Scan (2026)** (~8 mins) to generate your first dataset.")
+    st.stop()
 
-        if not has_impact:
-            hri_type = "Heatwave Alert / Advisory"
-            outcome = "General Heat News"
-            count = 1
-        else:
-            if any(w in text_lower for w in ["stroke", "sunstroke", "sun stroke", "unconscious", "collapse", "died", "death", "dead", "சூரிய தாக்கம்", "மயங்கி", "பலி", "உயிரிழ", "மரணம்"]):
-                hri_type = "Heat Stroke"
-            elif any(w in text_lower for w in ["dehydration", "ors", "iv fluid", "நீர்ச்சத்து"]):
-                hri_type = "Acute Dehydration"
-            elif any(w in text_lower for w in ["cramp", "spasm", "தசைப்பிடிப்பு"]):
-                hri_type = "Heat Cramps"
-            elif any(w in text_lower for w in ["rash", "வேர்க்குரு"]):
-                hri_type = "Heat Rash"
-            else:
-                hri_type = "Heat Exhaustion"
+events_df = pd.concat([pd.read_csv(f) for f in event_files], ignore_index=True) if event_files else pd.DataFrame()
+matrix_df = pd.concat([pd.read_csv(f) for f in matrix_files], ignore_index=True)
 
-            outcome = "Suspected Heat Death" if any(w in text_lower for w in ["die", "died", "death", "dead", "succumb", "fatality", "பலி", "உயிரிழ", "மரணம்", "இறப்பு"]) else "HRI Case (Morbidity)"
+avail_years = sorted(matrix_df["date"].astype(str).str[:4].unique().tolist(), reverse=True)
+sel_year = st.sidebar.selectbox("View Year", avail_years)
+sel_dist = st.sidebar.selectbox("Filter District", ["All"] + sorted(matrix_df["district"].unique().tolist()))
 
-            cleaned_num = re.sub(r"\b\d{1,3}(?:\.\d+)?\s*(?:year|yr|years|celsius|fahrenheit|°\s*[cf]|degree[s]?|c|f|வயது|டிகிரி)\b", "", text_lower)
-            cnt_match = re.search(r"\b(\d{1,3})\s*(people|persons|workers|laborers|labourers|cases|deaths|dead|died|patients|men|women|children|students|பேர்|தொழிலாளர்கள்|மாணவர்கள்|உயிரிழப்பு|பலி)\b", cleaned_num)
-            count = int(cnt_match.group(1)) if cnt_match and int(cnt_match.group(1)) < 500 else 1
+year_matrix = matrix_df[matrix_df["date"].astype(str).str.startswith(sel_year)].copy()
+year_events = events_df[events_df["date"].astype(str).str.startswith(sel_year)].copy() if not events_df.empty else pd.DataFrame()
 
-        records.append({
-            "Sort_DT": art["pub_dt"],
-            "Date": art["published"],
-            "Chennai_Zone": matched_zone,
-            "HRI_Category": hri_type,
-            "Outcome": outcome,
-            "Count": count,
-            "Language": "Tamil" if art["lang"] == "ta" else "English",
-            "Source": art["source"],
-            "Headline": art["title"],
-            "URL": art["url"],
-        })
+if sel_dist != "All":
+    year_matrix = year_matrix[year_matrix["district"] == sel_dist]
+    if not year_events.empty:
+        year_events = year_events[year_events["district"].str.contains(sel_dist, na=False)]
 
-    records.sort(key=lambda r: r["Sort_DT"])
+c1, c2, c3 = st.columns(3)
+c1.metric("Unique News Articles", len(year_events))
+c2.metric("Active District-Days", int((year_matrix["article_count"] > 0).sum()))
+c3.metric("Total Calendar Rows", f"{len(year_matrix):,}")
 
-    n = len(records)
-    if n <= 1:
-        for r in records:
-            r["Cluster_ID"] = 1
-        return records
+tab1, tab2 = st.tabs(["Incident News Feed", "Day-Wise × District-Wise Matrix"])
 
-    corpus = [f"{r['Chennai_Zone']} {r['HRI_Category']} {r['Outcome']} {r['Headline']}" for r in records]
-    sim_matrix = cosine_similarity(TfidfVectorizer().fit_transform(corpus))
-    visited = [False] * n
-    cid = 0
+with tab1:
+    if not year_events.empty:
+        st.dataframe(
+            year_events[["date", "district", "language", "source", "title", "link"]],
+            column_config={"link": st.column_config.LinkColumn("Source Link", display_text="Open")},
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.download_button(
+            f"Download {sel_year} Incident Log (CSV)",
+            year_events.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"tn_heat_incidents_{sel_year}.csv",
+        )
+    else:
+        st.write("No matching news incidents found for this filter.")
 
-    for i in range(n):
-        if not visited[i]:
-            cid += 1
-            stack = [i]
-            visited[i] = True
-            while stack:
-                curr = stack.pop()
-                records[curr]["Cluster_ID"] = cid
-                for nxt in range(n):
-                    if not visited[nxt] and sim_matrix[curr][nxt] >= 0.45:
-                        visited[nxt] = True
-                        stack.append(nxt)
-
-    return records
+with tab2:
+    st.dataframe(year_matrix, use_container_width=True, hide_index=True)
+    st.download_button(
+        f"Download {sel_year} Complete Day × District Matrix (CSV)",
+        year_matrix.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"tn_daily_district_matrix_{sel_year}.csv",
+    )
